@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Banknote,
   BookOpenCheck,
+  CalendarClock,
   CheckSquare,
   Database,
   FileWarning,
@@ -25,6 +26,7 @@ import { DashboardView } from '../components/DashboardView';
 import { SalesView } from '../components/SalesView';
 import { PartsView } from '../components/PartsView';
 import { BillsView } from '../components/BillsView';
+import { InstallmentExpiryView } from '../components/InstallmentExpiryView';
 import { ExpensesView } from '../components/ExpensesView';
 import { WorkshopView } from '../components/WorkshopView';
 import { FuelView } from '../components/FuelView';
@@ -33,14 +35,24 @@ import { ChecklistView } from '../components/ChecklistView';
 import { StaffView } from '../components/StaffView';
 import { DailyFlashModal } from '../components/DailyFlashModal';
 import { NotificationsBell } from '../components/NotificationsBell';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { Badge } from '../components/UI';
+import { useSwipeBack } from '../utils/useSwipeBack';
 
 export function OwnerDashboard({ user, onLogout }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const swipeHandlers = useSwipeBack();
   const [data, setData] = useState(null);
   const [users, setUsers] = useState([]);
-  const [activeTab, setActiveTab] = useState(location.state?.tab || 'dashboard');
+  const activeTab = searchParams.get('tab') || location.state?.tab || 'dashboard';
+  const setActiveTab = useCallback(
+    (tabId) => {
+      if (tabId !== activeTab) setSearchParams({ tab: tabId });
+    },
+    [activeTab, setSearchParams]
+  );
   const [lang, setLang] = useState('english');
   const [branchFilter, setBranchFilter] = useState('ALL');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -92,7 +104,7 @@ export function OwnerDashboard({ user, onLogout }) {
         .reduce((s, e) => s + e.amount, 0);
       const cashBills = data.manualBills
         .filter((m) => m.branch === b.id && m.paymentMode === 'Cash')
-        .reduce((s, m) => s + m.billedAmount, 0);
+        .reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
       out[b.id] = Math.max(0, b.openingCash - approvedExp + cashBills);
     });
     return out;
@@ -142,18 +154,51 @@ export function OwnerDashboard({ user, onLogout }) {
     );
   }
 
-  const navItems = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'sales', label: t.nav.sales, icon: Tractor },
-    { id: 'parts', label: t.nav.parts, icon: Package },
-    { id: 'bills', label: t.nav.bills, icon: FileWarning },
-    { id: 'expenses', label: t.nav.expenses, icon: Banknote },
-    { id: 'workshop', label: t.nav.workshop, icon: Wrench },
-    { id: 'fuel', label: t.nav.fuel, icon: Fuel },
-    { id: 'staff', label: t.nav.staff, icon: Users },
-    { id: 'audit', label: t.nav.audit, icon: BookOpenCheck },
-    { id: 'checklist', label: t.nav.checklist, icon: CheckSquare },
+  const navGroups = [
+    {
+      group: lang === 'hinglish' ? 'मुख्य कमांड' : 'Overview',
+      items: [{ id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard }],
+    },
+    {
+      group: lang === 'hinglish' ? 'सेल्स और ग्राहक' : 'Sales & Customers',
+      items: [
+        { id: 'sales', label: t.nav.sales, icon: Tractor },
+        { id: 'installments', label: lang === 'hinglish' ? 'किस्त समाप्ति' : 'Installment Expiry', icon: CalendarClock },
+      ],
+    },
+    {
+      group: lang === 'hinglish' ? 'स्टॉक, बिलिंग और कैश' : 'Stock & Finance',
+      items: [
+        { id: 'parts', label: t.nav.parts, icon: Package },
+        { id: 'bills', label: t.nav.bills, icon: FileWarning },
+        { id: 'expenses', label: t.nav.expenses, icon: Banknote },
+      ],
+    },
+    {
+      group: lang === 'hinglish' ? 'वर्कशॉप और वाहन' : 'Workshop & Fleet',
+      items: [
+        { id: 'workshop', label: t.nav.workshop, icon: Wrench },
+        { id: 'fuel', label: t.nav.fuel, icon: Fuel },
+      ],
+    },
+    {
+      group: lang === 'hinglish' ? 'स्टाफ और ऑडिट' : 'Admin & Control',
+      items: [
+        { id: 'staff', label: t.nav.staff, icon: Users },
+        { id: 'audit', label: t.nav.audit, icon: BookOpenCheck },
+        { id: 'checklist', label: t.nav.checklist, icon: CheckSquare },
+      ],
+    },
   ];
+  const navItems = navGroups.flatMap((g) => g.items);
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const expiredInstallmentsCount = (data.installmentReminders || []).filter(
+    (r) => r.status !== 'Cleared' && r.nextInstallmentDate <= todayStr
+  ).length;
+  const inTransitCount = data.transfers.filter((tr) => tr.status === 'In-Transit').length;
+  const pendingBillsCount = data.manualBills.filter((b) => (b.approvalStatus || 'Approved') === 'Pending').length;
+  const pendingExpensesCount = data.expenses.filter((e) => e.status === 'Pending').length;
 
   const pendingApprovalsAll = data.approvals.filter((a) => a.status === 'Pending');
   const flashSummary = {
@@ -169,8 +214,8 @@ export function OwnerDashboard({ user, onLogout }) {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-emerald-50/30 to-slate-100 text-slate-900">
-      {/* Executive Dark Header — Jai Kishan Trader */}
+    <div {...swipeHandlers} className="min-h-screen bg-gradient-to-br from-slate-100 via-emerald-50/30 to-slate-100 text-slate-900 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 dark:text-slate-100">
+      {/* Executive Dark Header — Jai Kishan Traders */}
       <header className="sticky top-0 z-30 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border-b border-emerald-800/60 shadow-lg backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
@@ -180,12 +225,12 @@ export function OwnerDashboard({ user, onLogout }) {
             <button
               onClick={() => navigate('/')}
               className="flex items-center gap-3 text-left group"
-              title="Open Jai Kishan Trader Showroom"
+              title="Open Jai Kishan Traders Showroom"
             >
               <img
                 src="/images/logo.png"
-                alt="Jai Kishan Trader Logo"
-                className="h-10 w-10 rounded-xl border border-yellow-400/40 object-cover shadow-lg group-hover:scale-105 transition"
+                alt="Jai Kishan Traders Logo"
+                className="h-10 w-10 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
               />
               <div>
                 <div className="flex items-center gap-2">
@@ -200,88 +245,129 @@ export function OwnerDashboard({ user, onLogout }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white"
-            >
-              <option value="ALL">{t.allBranches}</option>
-              {data.branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.short}</option>
-              ))}
-            </select>
-            <NotificationsBell
-              inquiries={data.inquiries || []}
-              userEmail={user?.email}
-              darkTheme={true}
-              onMarkRead={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'owner' }))}
-            />
-            <button
-              type="button"
-              onClick={() => refresh(true)}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white disabled:opacity-60"
-              title="Refresh from MongoDB"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
-              <span className="hidden sm:inline">{refreshing ? 'Syncing...' : 'Refresh'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang(lang === 'hinglish' ? 'english' : 'hinglish')}
-              className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-slate-800"
-            >
-              {lang === 'english' ? '🌐 हिंदी' : '🌐 English'}
-            </button>
-            <button onClick={() => setFlashOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500">
+            {/* Branch Context */}
+            <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900/90 p-0.5">
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                aria-label="Filter Branch"
+                className="rounded-lg bg-transparent px-2.5 py-1 text-xs font-semibold text-white outline-none"
+              >
+                <option value="ALL" className="bg-slate-900">{t.allBranches}</option>
+                {data.branches.map((b) => (
+                  <option key={b.id} value={b.id} className="bg-slate-900">{b.short}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Utilities Group */}
+            <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-1.5 py-1">
+              <NotificationsBell
+                inquiries={data.inquiries || []}
+                userEmail={user?.email}
+                darkTheme={true}
+                onMarkRead={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'owner' }))}
+              />
+              <ThemeToggle darkHeader />
+              <button
+                type="button"
+                onClick={() => refresh(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 hover:text-white disabled:opacity-60"
+                title="Refresh from MongoDB"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
+                <span className="hidden md:inline">{refreshing ? 'Syncing...' : 'Refresh'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang(lang === 'hinglish' ? 'english' : 'hinglish')}
+                className="rounded-lg px-2 py-1 text-xs font-bold text-emerald-300 hover:bg-slate-800"
+                title="Switch Language"
+              >
+                {lang === 'english' ? '🌐 हिंदी' : '🌐 EN'}
+              </button>
+            </div>
+
+            {/* Primary Report & Exit */}
+            <button onClick={() => setFlashOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500">
               <MessageSquare className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t.dailyFlash}</span>
             </button>
             <button onClick={logout} className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/60 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900">
-              <LogOut className="h-3.5 w-3.5" /> Logout
+              <LogOut className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </div>
       </header>
 
       <div className="mx-auto flex max-w-[1440px] gap-6 px-4 py-6 lg:px-6">
-        <aside className="hidden w-60 shrink-0 lg:block">
-          <nav className="sticky top-24 space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                    active ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400' : ''}`} />
-                    {item.label}
-                  </span>
-                  {item.id === 'dashboard' && data.redFlags.length > 0 && (
-                    <Badge tone="red">{data.redFlags.length}</Badge>
-                  )}
-                </button>
-              );
-            })}
+        <aside className="hidden w-64 shrink-0 lg:block">
+          <nav className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto space-y-4 pr-1">
+            {navGroups.map((grp) => (
+              <div key={grp.group} className="space-y-1">
+                <div className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  {grp.group}
+                </div>
+                {grp.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  const badgeCount =
+                    item.id === 'dashboard'
+                      ? data.redFlags.length
+                      : item.id === 'installments'
+                      ? expiredInstallmentsCount
+                      : item.id === 'parts'
+                      ? inTransitCount
+                      : item.id === 'bills'
+                      ? pendingBillsCount
+                      : item.id === 'expenses'
+                      ? pendingExpensesCount
+                      : 0;
+                  const badgeTone =
+                    item.id === 'dashboard' || item.id === 'installments' ? 'red' : 'amber';
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${active ? 'bg-slate-900 text-white shadow-sm dark:bg-emerald-600' : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                        }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400 dark:text-white' : ''}`} />
+                        {item.label}
+                      </span>
+                      {badgeCount > 0 && <Badge tone={badgeTone}>{badgeCount}</Badge>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
         </aside>
 
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-40 bg-slate-900/60 lg:hidden" onClick={() => setMobileMenuOpen(false)}>
-            <div className="h-full w-64 bg-slate-950 p-4 text-white" onClick={(e) => e.stopPropagation()}>
-              <nav className="space-y-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button key={item.id} onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }} className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold ${activeTab === item.id ? 'bg-emerald-600 text-white' : 'text-slate-300'}`}>
-                      <Icon className="h-4 w-4" /> {item.label}
-                    </button>
-                  );
-                })}
+            <div className="h-full w-68 overflow-y-auto bg-slate-950 p-4 text-white" onClick={(e) => e.stopPropagation()}>
+              <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Admin Navigation</span>
+                <button onClick={() => setMobileMenuOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <nav className="space-y-4">
+                {navGroups.map((grp) => (
+                  <div key={grp.group} className="space-y-1">
+                    <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">{grp.group}</div>
+                    {grp.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button key={item.id} onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }} className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold ${activeTab === item.id ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-900'}`}>
+                          <Icon className="h-4 w-4" /> {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
               </nav>
             </div>
           </div>
@@ -303,6 +389,8 @@ export function OwnerDashboard({ user, onLogout }) {
               mtdProfit={data.mtdProfit || 0}
               onApprove={(id) => handleAction(() => apiFetch(`/api/approvals/${id}/decision`, { method: 'POST', portal: 'owner', body: { decision: 'Approved' } }), 'Approved & saved to MongoDB!')}
               onReject={(id) => handleAction(() => apiFetch(`/api/approvals/${id}/decision`, { method: 'POST', portal: 'owner', body: { decision: 'Rejected' } }), 'Rejected & logged in Audit Trail.')}
+              onDeleteApproval={(id) => handleAction(() => apiFetch(`/api/approvals/${id}`, { method: 'DELETE', portal: 'owner' }), 'Approval item deleted!')}
+              onDismissAlert={(flag) => handleAction(() => apiFetch('/api/alerts/dismiss', { method: 'POST', portal: 'owner', body: { alertKey: flag.key, text: flag.text, branch: flag.branch } }), 'Alert deleted!')}
               onNavigate={setActiveTab}
             />
           )}
@@ -318,6 +406,8 @@ export function OwnerDashboard({ user, onLogout }) {
               onAttemptGatePass={(id) => handleAction(() => apiFetch(`/api/sales/${id}/gate-pass`, { method: 'POST', portal: 'owner' }), `Gate Pass issued for ${id}!`)}
               onFixInsuranceCode={(id) => handleAction(() => apiFetch(`/api/sales/${id}/fix-insurance`, { method: 'POST', portal: 'owner' }), `Updated ${id} to Showroom MISP code!`)}
               onReconcileBank={() => handleAction(() => apiFetch('/api/sales/reconcile-bank', { method: 'POST', portal: 'owner' }), 'Bank reconciliation completed!')}
+              onEditComment={(saleId, commentId, text) => handleAction(() => apiFetch(`/api/sales/${saleId}/comments/${commentId}`, { method: 'PATCH', portal: 'owner', body: { text } }), 'Comment updated!')}
+              onDeleteComment={(saleId, commentId) => handleAction(() => apiFetch(`/api/sales/${saleId}/comments/${commentId}`, { method: 'DELETE', portal: 'owner' }), 'Comment deleted!')}
               onOpenCustomer={(id) => navigate(`/owner/sales/${id}`)}
               onOpenOldTractors={() => navigate('/owner/old-tractors')}
             />
@@ -346,11 +436,22 @@ export function OwnerDashboard({ user, onLogout }) {
               manualBills={data.manualBills}
               parts={data.parts}
               offlineMode={false}
-              onAddManualBill={(form) => handleAction(() => apiFetch('/api/manual-bills', { method: 'POST', portal: 'owner', body: form }), 'Bill saved & branch stock updated!')}
+              onAddManualBill={(form) => handleAction(() => apiFetch('/api/manual-bills', { method: 'POST', portal: 'owner', body: form }), 'Bill saved (stock deducts on Accountant approval)!')}
+              onEditBill={(id, form) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Bill updated & logged in Audit Log!')}
               onSyncOffline={() => handleAction(() => apiFetch('/api/manual-bills/sync', { method: 'POST', portal: 'owner' }), 'Synced offline bills!')}
               onPayBillDue={(id, amount, paymentMode) => handleAction(() => apiFetch(`/api/manual-bills/${id}/pay`, { method: 'PATCH', portal: 'owner', body: { amount, paymentMode } }), 'Bill payment collected!')}
-              onDeleteBill={(id) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'DELETE', portal: 'owner' }), 'Bill deleted & branch stock restored!')}
+              onDeleteBill={(id) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'DELETE', portal: 'owner' }), 'Bill deleted!')}
               onCashRollover={(mode) => handleAction(() => apiFetch('/api/cash/rollover', { method: 'POST', portal: 'owner', body: { mode } }), mode === 'opening_8am' ? '8:00 AM Opening Balance updated!' : '8:00 PM Closing Balance locked!')}
+            />
+          )}
+          {activeTab === 'installments' && (
+            <InstallmentExpiryView
+              branchFilter={branchFilter}
+              sales={data.sales}
+              installmentReminders={data.installmentReminders || []}
+              onAddInstallment={(form) => handleAction(() => apiFetch('/api/installments', { method: 'POST', portal: 'owner', body: form }), 'Next installment schedule saved!')}
+              onUpdateInstallment={(id, form) => handleAction(() => apiFetch(`/api/installments/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Installment reminder updated!')}
+              onDeleteInstallment={(id) => handleAction(() => apiFetch(`/api/installments/${id}`, { method: 'DELETE', portal: 'owner' }), 'Installment reminder deleted!')}
             />
           )}
           {activeTab === 'expenses' && (
@@ -360,22 +461,27 @@ export function OwnerDashboard({ user, onLogout }) {
               branchFilter={branchFilter}
               branches={data.branches}
               expenses={data.expenses}
-              onAddExpense={(form) => handleAction(() => apiFetch('/api/expenses', { method: 'POST', portal: 'owner', body: form }), 'Expense saved & fraud-checked!')}
+              onAddExpense={(form) => handleAction(() => apiFetch('/api/expenses', { method: 'POST', portal: 'owner', body: form }), 'Expense submitted for Accountant approval!')}
+              onEditExpense={(id, form) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Expense updated & logged in Audit Log!')}
               onDeleteExpense={(id) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'DELETE', portal: 'owner' }), 'Expense deleted & logged in Audit Trail!')}
             />
           )}
           {activeTab === 'workshop' && (
             <WorkshopView
               t={t}
+              role="owner"
               branchFilter={branchFilter}
               branches={data.branches}
               jobCards={data.jobCards}
               scrapVault={data.scrapVault}
               onResolveOldPart={(id, statusText) => handleAction(() => apiFetch(`/api/job-cards/${id}/surrender`, { method: 'POST', portal: 'owner', body: { statusText } }), `Old part logged: ${statusText}`)}
               onAttemptCloseJob={(id) => handleAction(() => apiFetch(`/api/job-cards/${id}/close`, { method: 'POST', portal: 'owner' }), `Job Card ${id} closed!`)}
+              onEditJobCard={(id, form) => handleAction(() => apiFetch(`/api/job-cards/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Job Card updated & logged in Audit Log!')}
+              onDeleteJobCard={(id) => handleAction(() => apiFetch(`/api/job-cards/${id}`, { method: 'DELETE', portal: 'owner' }), 'Job Card deleted!')}
               onAddScrap={(form) => handleAction(() => apiFetch('/api/scrap', { method: 'POST', portal: 'owner', body: form }), 'Scrap item added to MongoDB!')}
               onUpdateScrap={(id, form) => handleAction(() => apiFetch(`/api/scrap/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Scrap price & status updated!')}
               onSellScrap={(id, form) => handleAction(() => apiFetch(`/api/scrap/${id}/sell`, { method: 'POST', portal: 'owner', body: form }), 'Scrap sold & buyer earning recorded!')}
+              onDeleteScrap={(id) => handleAction(() => apiFetch(`/api/scrap/${id}`, { method: 'DELETE', portal: 'owner' }), 'Scrap item deleted!')}
             />
           )}
           {activeTab === 'fuel' && (
@@ -386,6 +492,7 @@ export function OwnerDashboard({ user, onLogout }) {
               fuelLogs={data.fuelLogs}
               onAddFuel={(form) => handleAction(() => apiFetch('/api/fuel', { method: 'POST', portal: 'owner', body: form }), 'Fuel log saved!')}
               onEditFuel={(id, form) => handleAction(() => apiFetch(`/api/fuel/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Fuel log updated!')}
+              onDeleteFuel={(id) => handleAction(() => apiFetch(`/api/fuel/${id}`, { method: 'DELETE', portal: 'owner' }), 'Fuel log deleted!')}
             />
           )}
           {activeTab === 'staff' && (
@@ -395,7 +502,15 @@ export function OwnerDashboard({ user, onLogout }) {
               onToggleUser={(id) => handleAction(() => apiFetch(`/api/auth/users/${id}/toggle`, { method: 'PATCH', portal: 'owner' }), 'Staff access updated!')}
             />
           )}
-          {activeTab === 'audit' && <AuditView t={t} auditLog={data.auditLog} branchFilter={branchFilter} />}
+          {activeTab === 'audit' && (
+            <AuditView
+              t={t}
+              role="owner"
+              auditLog={data.auditLog}
+              branchFilter={branchFilter}
+              onDeleteAudit={(id) => handleAction(() => apiFetch(`/api/audit-logs/${id}`, { method: 'DELETE', portal: 'owner' }), 'Audit entry deleted!')}
+            />
+          )}
           {activeTab === 'checklist' && (
             <ChecklistView
               t={t}

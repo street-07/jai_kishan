@@ -1,8 +1,10 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { User, AuditLog } from '../models/index.js';
+import { User, AuditLog, OtpReset } from '../models/index.js';
 import { requireAuth, requireRoles, signToken } from '../middleware/auth.js';
 import { nowTimestamp } from '../utils/fraudEngine.js';
+import { sendAdminOtpEmail } from '../utils/mailer.js';
 
 const router = express.Router();
 
@@ -57,6 +59,104 @@ router.post('/owner/login', async (req, res) => {
   }
 });
 
+// Admin Forgot Password Step 1: Generate 6-digit OTP & send email via Nodemailer
+router.post('/owner/forgot-password', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').toLowerCase().trim();
+    if (!cleanEmail) return res.status(400).json({ error: 'Admin email is required.' });
+
+    const user = await User.findOne({ email: cleanEmail, role: 'owner', active: true });
+    if (!user) {
+      return res.status(404).json({ error: 'No active Owner/Admin account found with this email.' });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = await bcrypt.hash(otp, 10);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    await OtpReset.deleteMany({ email: cleanEmail });
+    await OtpReset.create({ email: cleanEmail, otpHash, expiresAt, verified: false, attempts: 0 });
+
+    const mailResult = await sendAdminOtpEmail({ to: cleanEmail, name: user.name, otp });
+    await logAuthEvent(user, `Admin password reset OTP dispatched to ${cleanEmail} via Nodemailer.`, 'warning');
+
+    return res.json({
+      ok: true,
+      message: mailResult.isTest
+        ? 'OTP email generated via Nodemailer test inbox (configure SMTP_USER/SMTP_PASS in .env for Gmail delivery).'
+        : `6-digit verification OTP sent to ${cleanEmail}.`,
+      previewUrl: mailResult.previewUrl || null,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: `Failed to send OTP email: ${err.message}` });
+  }
+});
+
+// Admin Forgot Password Step 2: Verify 6-digit Email OTP
+router.post('/owner/verify-otp', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').toLowerCase().trim();
+    const otp = String(req.body?.otp || '').trim();
+    if (!cleanEmail || !otp) return res.status(400).json({ error: 'Email and 6-digit OTP are required.' });
+
+    const record = await OtpReset.findOne({ email: cleanEmail }).sort({ createdAt: -1 });
+    if (!record) return res.status(400).json({ error: 'No OTP request found. Please request a new OTP.' });
+    if (record.expiresAt < new Date()) {
+      await OtpReset.deleteMany({ email: cleanEmail });
+      return res.status(400).json({ error: 'OTP expired. Please request a new OTP.' });
+    }
+    if (record.attempts >= 5) {
+      await OtpReset.deleteMany({ email: cleanEmail });
+      return res.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new OTP.' });
+    }
+
+    const match = await bcrypt.compare(otp, record.otpHash);
+    if (!match) {
+      record.attempts += 1;
+      await record.save();
+      return res.status(400).json({ error: 'Invalid OTP. Please check your email and try again.' });
+    }
+
+    record.verified = true;
+    await record.save();
+    return res.json({ ok: true, message: 'Email OTP verified! Now enter your new password.' });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin Forgot Password Step 3: Update Admin Password after OTP Verification
+router.post('/owner/reset-password', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').toLowerCase().trim();
+    const otp = String(req.body?.otp || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (!cleanEmail || !otp || newPassword.length < 6) {
+      return res.status(400).json({ error: 'Email, verified OTP, and a new password (min 6 chars) are required.' });
+    }
+
+    const record = await OtpReset.findOne({ email: cleanEmail }).sort({ createdAt: -1 });
+    if (!record || !record.verified || record.expiresAt < new Date()) {
+      return res.status(400).json({ error: 'OTP not verified or expired. Please verify OTP first.' });
+    }
+
+    const match = await bcrypt.compare(otp, record.otpHash);
+    if (!match) return res.status(400).json({ error: 'Invalid OTP token.' });
+
+    const user = await User.findOne({ email: cleanEmail, role: 'owner', active: true });
+    if (!user) return res.status(404).json({ error: 'Owner account not found.' });
+
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    await OtpReset.deleteMany({ email: cleanEmail });
+
+    await logAuthEvent(user, `Owner password successfully updated after Email OTP verification (${cleanEmail}).`, 'warning');
+    return res.json({ ok: true, message: 'Password updated successfully! Please sign in with your new password.' });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Separate OFFICE STAFF login endpoint — strictly rejects owner accounts
 router.post('/office/login', async (req, res) => {
   try {
@@ -100,8 +200,8 @@ router.post('/users', requireAuth, requireRoles('owner'), async (req, res) => {
     if (!name || !email || !password || !role) {
       return res.status(400).json({ error: 'Name, email, password, and role are required.' });
     }
-    if (!['manager', 'accountant', 'storekeeper', 'mechanic'].includes(role)) {
-      return res.status(400).json({ error: 'Office staff role must be manager, accountant, storekeeper, or mechanic.' });
+    if (!['manager', 'accountant', 'storekeeper', 'parts_manager'].includes(role)) {
+      return res.status(400).json({ error: 'Office staff role must be manager, accountant, storekeeper, or parts_manager.' });
     }
     const existing = await User.findOne({ email: String(email).toLowerCase().trim() });
     if (existing) return res.status(409).json({ error: 'Email already registered.' });

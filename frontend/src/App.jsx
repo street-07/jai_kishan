@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { apiFetch, getToken, setToken } from './api';
+import { initTheme } from './components/ThemeToggle';
 import { PortalLanding } from './pages/PortalLanding';
 import { LoginPortalSelect } from './pages/LoginPortalSelect';
 import { OwnerLogin } from './pages/OwnerLogin';
@@ -14,6 +15,10 @@ export default function App() {
   const [ownerUser, setOwnerUser] = useState(null);
   const [officeUser, setOfficeUser] = useState(null);
   const [booting, setBooting] = useState(true);
+
+  useEffect(() => {
+    initTheme();
+  }, []);
 
   useEffect(() => {
     async function restoreSessions() {

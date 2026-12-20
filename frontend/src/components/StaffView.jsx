@@ -1,9 +1,25 @@
-import React, { useState } from 'react';
-import { ShieldOff, UserCheck, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Search, ShieldOff, UserCheck, UserPlus } from 'lucide-react';
 import { Badge, Card, SectionHeader } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 
 export function StaffView({ users, onCreateUser, onToggleUser }) {
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const filteredUsers = users.filter((u) => {
+    if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase().trim();
+      if (!`${u.name} ${u.email} ${u.role} ${u.branch}`.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+  const staffPage = usePagination(filteredUsers, 10);
+
+  useEffect(() => {
+    staffPage.setPage(1);
+  }, [search, roleFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({
     name: '',
@@ -38,6 +54,39 @@ export function StaffView({ users, onCreateUser, onToggleUser }) {
         }
       />
 
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-3">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+          {[
+            { id: 'ALL', label: 'All Staff' },
+            { id: 'owner', label: 'Admin' },
+            { id: 'manager', label: 'Manager' },
+            { id: 'accountant', label: 'Accountant' },
+            { id: 'storekeeper', label: 'Branch Office' },
+            { id: 'parts_manager', label: 'Parts Manager' },
+          ].map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setRoleFilter(r.id)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                roleFilter === r.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-white'
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative min-w-[200px] flex-1 max-w-xs">
+          <Search className="absolute left-3 top-2 h-3.5 w-3.5 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, email or branch..."
+            className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-600"
+          />
+        </div>
+      </Card>
+
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -51,7 +100,7 @@ export function StaffView({ users, onCreateUser, onToggleUser }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {users.map((u) => (
+              {staffPage.paginatedItems.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <div className="font-bold text-slate-900">{u.name}</div>
@@ -91,6 +140,13 @@ export function StaffView({ users, onCreateUser, onToggleUser }) {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={staffPage.page}
+          totalPages={staffPage.totalPages}
+          totalItems={staffPage.totalItems}
+          pageSize={10}
+          onPageChange={staffPage.setPage}
+        />
       </Card>
 
       <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Create New Office Staff Login">
@@ -113,7 +169,7 @@ export function StaffView({ users, onCreateUser, onToggleUser }) {
               <option value="manager">Showroom Manager</option>
               <option value="accountant">Accountant</option>
               <option value="storekeeper">Branch Storekeeper</option>
-              <option value="mechanic">Workshop Mechanic</option>
+              <option value="parts_manager">Parts Manager</option>
             </select>
           </label>
           <label className="text-xs font-medium text-slate-700">

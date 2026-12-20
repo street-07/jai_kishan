@@ -11,6 +11,33 @@ import { startDailyCashScheduler } from './utils/cashScheduler.js';
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+app.disable('x-powered-by');
+
+// Strict HTTP Security Headers (no third-party middleware dependencies)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  res.setHeader('X-XSS-Protection', '0');
+  next();
+});
+
+// Recursive NoSQL operator sanitizer (strips keys beginning with '$' or containing '.')
+function sanitizeValue(val) {
+  if (Array.isArray(val)) return val.map(sanitizeValue);
+  if (val && typeof val === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (k.startsWith('$') || k.includes('.')) continue;
+      clean[k] = sanitizeValue(v);
+    }
+    return clean;
+  }
+  return val;
+}
+
 app.use(
   cors({
     origin: process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(',') : true,
@@ -19,12 +46,40 @@ app.use(
 );
 app.use(express.json({ limit: '4mb' }));
 
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'Jai Kishan Trader Backend (MongoDB)', time: new Date().toISOString() });
+app.use((req, _res, next) => {
+  if (req.body && typeof req.body === 'object') req.body = sanitizeValue(req.body);
+  if (req.params && typeof req.params === 'object') req.params = sanitizeValue(req.params);
+  next();
 });
 
-// Public endpoint: Demo / Contact Us form on Jai Kishan Trader homepage -> sends directly to Admin, Manager & Accountant Notifications!
-app.post('/api/public/inquiries', async (req, res) => {
+// Sliding-window rate limiter for auth & OTP routes
+const rateBuckets = new Map();
+function createRateLimiter(maxRequests, windowMs) {
+  return (req, res, next) => {
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    const key = `${req.path}:${ip}`;
+    const now = Date.now();
+    const entries = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (entries.length >= maxRequests) {
+      return res.status(429).json({ error: 'Too many requests. Please wait a few minutes and try again.' });
+    }
+    entries.push(now);
+    rateBuckets.set(key, entries);
+    next();
+  };
+}
+
+app.use('/api/auth/owner/forgot-password', createRateLimiter(8, 10 * 60 * 1000));
+app.use('/api/auth/owner/verify-otp', createRateLimiter(10, 10 * 60 * 1000));
+app.use('/api/auth/owner/reset-password', createRateLimiter(8, 10 * 60 * 1000));
+app.use('/api/auth', createRateLimiter(60, 15 * 60 * 1000));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'Jai Kishan Traders Backend', time: new Date().toISOString() });
+});
+
+// Public endpoint: Demo / Contact Us form on Jai Kishan Traders homepage
+app.post('/api/public/inquiries', createRateLimiter(15, 10 * 60 * 1000), async (req, res) => {
   try {
     const { name, phone, place, model, message } = req.body || {};
     if (!name || !phone || !place) {
@@ -75,7 +130,7 @@ connectDB()
   .then(() => {
     startDailyCashScheduler();
     app.listen(PORT, () => {
-      console.log(`[Server] Jai Kishan Trader Backend listening on http://localhost:${PORT}`);
+      console.log(`[Server] Jai Kishan Traders Backend listening on http://localhost:${PORT}`);
     });
   })
   .catch((err) => {

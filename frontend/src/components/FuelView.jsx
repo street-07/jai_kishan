@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Edit3,
   Fuel,
-  Lock,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
 
 const DEFAULT_FORM = {
@@ -24,13 +25,27 @@ const DEFAULT_FORM = {
   sundayOrNight: false,
 };
 
-export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFuel }) {
+export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFuel, onDeleteFuel }) {
   const isOwner = role === 'owner';
   const canEditFuel = role === 'owner' || role === 'accountant';
   const [modalMode, setModalMode] = useState(null); // null | 'add' | logId
   const [form, setForm] = useState(DEFAULT_FORM);
+  const [flagFilter, setFlagFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
-  const visibleLogs = fuelLogs.filter((f) => branchFilter === 'ALL' || f.branch === branchFilter);
+  const visibleLogs = fuelLogs.filter((f) => {
+    if (branchFilter !== 'ALL' && f.branch !== branchFilter) return false;
+    if (isOwner && flagFilter === 'FLAGGED' && (!f.flags || f.flags.length === 0)) return false;
+    if (dateFrom && f.date < dateFrom) return false;
+    if (dateTo && f.date > dateTo) return false;
+    return true;
+  });
+  const fuelPage = usePagination(visibleLogs, 10);
+
+  useEffect(() => {
+    fuelPage.setPage(1);
+  }, [branchFilter, flagFilter, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openAdd = () => {
     setForm(DEFAULT_FORM);
@@ -68,7 +83,7 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
     <div className="space-y-5">
       <SectionHeader
         title={t.nav.fuel}
-        subtitle="Add/Edit permission ONLY to Admin & Accountant. All fields compulsory except Litres (optional)."
+        subtitle="All fields compulsory except Litres (optional)."
         action={
           canEditFuel ? (
             <button
@@ -77,13 +92,61 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
             >
               <Plus className="h-4 w-4" /> Log Fuel Fill
             </button>
-          ) : (
-            <Badge tone="amber">
-              <Lock className="h-3.5 w-3.5" /> View Only — Add/Edit for Admin & Accountant only
-            </Badge>
-          )
+          ) : null
         }
       />
+
+      <Card className="flex flex-wrap items-center justify-between gap-3 p-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {isOwner && (
+            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {[
+                { id: 'ALL', label: 'All Logs' },
+                { id: 'FLAGGED', label: 'Flagged Only' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFlagFilter(tab.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                    flagFilter === tab.id
+                      ? tab.id === 'FLAGGED'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-slate-600">Date Filter:</span>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+            <span className="text-slate-400">to</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+            {(dateFrom || dateTo || flagFilter !== 'ALL') && (
+              <button onClick={() => { setDateFrom(''); setDateTo(''); setFlagFilter('ALL'); }} className="font-semibold text-rose-600 hover:underline">
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+        <span className="text-xs font-semibold text-slate-500">
+          Showing <strong className="text-slate-900">{visibleLogs.length}</strong> logs
+        </span>
+      </Card>
 
       <Card className="overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-3.5">
@@ -102,11 +165,11 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
                 <th className="px-4 py-3 text-right">Fuel / Cost</th>
                 <th className="px-4 py-3 text-right">Efficiency</th>
                 {isOwner && <th className="px-4 py-3">Fraud Check</th>}
-                {canEditFuel && <th className="px-4 py-3 text-right">Edit</th>}
+                {canEditFuel && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
-              {visibleLogs.map((f) => {
+              {fuelPage.paginatedItems.map((f) => {
                 const delta = f.currReading - f.prevReading;
                 return (
                   <tr key={f.id} className="hover:bg-slate-50">
@@ -149,12 +212,26 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
                     )}
                     {canEditFuel && (
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => openEdit(f)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <Edit3 className="h-3 w-3" /> Edit
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => openEdit(f)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Edit3 className="h-3 w-3" /> Edit
+                          </button>
+                          {isOwner && onDeleteFuel && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Delete fuel log ${f.id} (${f.vehicle})?`)) onDeleteFuel(f.id);
+                              }}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              title="Delete Fuel Log"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -163,12 +240,19 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={fuelPage.page}
+          totalPages={fuelPage.totalPages}
+          totalItems={fuelPage.totalItems}
+          pageSize={10}
+          onPageChange={fuelPage.setPage}
+        />
       </Card>
 
       <Modal
         open={!!modalMode}
         onClose={() => setModalMode(null)}
-        title={modalMode === 'add' ? 'Log Fuel Fill (Admin / Accountant)' : `Edit Fuel Log — ${modalMode}`}
+        title={modalMode === 'add' ? 'Log Fuel Fill' : `Edit Fuel Log — ${modalMode}`}
         subtitle="All fields are compulsory except Litres (optional)."
       >
         <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Lock,
   ShieldAlert,
+  Trash2,
   TrendingUp,
   XCircle,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Badge, Card, RbacHiddenPill, SectionHeader } from './UI';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
 import { MONTHLY_CHART_DATA } from '../data/constants';
 
@@ -38,6 +40,8 @@ export function DashboardView({
   mtdProfit,
   onApprove,
   onReject,
+  onDeleteApproval,
+  onDismissAlert,
   onNavigate,
 }) {
   const isOwner = role === 'owner';
@@ -47,6 +51,9 @@ export function DashboardView({
   const filteredFlags = redFlags.filter(
     (f) => branchFilter === 'ALL' || f.branch === branchFilter
   );
+
+  const approvalsPage = usePagination(pendingApprovals, 10);
+  const flagsPage = usePagination(filteredFlags, 10);
 
   const branchExpenseData = branches
     .filter((b) => branchFilter === 'ALL' || b.id === branchFilter)
@@ -140,10 +147,10 @@ export function DashboardView({
             </span>
           </div>
           <div className="mt-2 text-2xl font-extrabold tracking-tight text-white tabular-nums">
-            {isOwner ? formatINR(mtdProfit) : <RbacHiddenPill label={t.hiddenRbac} />}
+            {isOwner ? formatINR(mtdProfit) : <RbacHiddenPill />}
           </div>
           <p className="mt-1 text-[11px] text-emerald-200/80">
-            {isOwner ? `${sales.length} tractors tracked` : 'Owner-only metric'}
+            {isOwner ? `${sales.length} tractors tracked` : 'Summary'}
           </p>
         </Card>
       </div>
@@ -154,63 +161,94 @@ export function DashboardView({
         <Card className="lg:col-span-7 flex flex-col">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">1-Tap Owner Approval Queue</h3>
+              <h3 className="text-sm font-bold text-slate-900">Approval Queue</h3>
               <p className="text-xs text-slate-500">
-                Cash advances, free parts, expenses &gt; ₹2,000, aur broker payouts bina OTP release nahi honge.
+                Broker payouts aur pending showroom requests overview.
               </p>
             </div>
-            {!isOwner && (
-              <Badge tone="amber">
-                <Lock className="h-3 w-3" /> Read-only ({role})
-              </Badge>
-            )}
           </div>
           <div className="divide-y divide-slate-100">
-            {pendingApprovals.length === 0 ? (
+            {approvalsPage.paginatedItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 text-center">
                 <CheckCircle2 className="h-8 w-8 text-emerald-500" />
                 <p className="mt-2 text-sm font-semibold text-slate-700">Sab clear hai! Zero pending approvals.</p>
               </div>
             ) : (
-              pendingApprovals.map((apr) => (
-                <div key={apr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={apr.type.includes('Broker') || apr.type.includes('Free') ? 'red' : 'amber'}>
-                        {apr.type}
-                      </Badge>
-                      <Badge tone="slate">{apr.branch}</Badge>
-                      <span className="text-xs text-slate-400">{apr.refId}</span>
+              approvalsPage.paginatedItems.map((apr) => {
+                const isBrokerReq = apr.type === 'Broker Payout';
+                const canDecideHere = isBrokerReq && isOwner;
+                return (
+                  <div key={apr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={apr.type.includes('Broker') || apr.type.includes('Free') ? 'red' : 'amber'}>
+                          {apr.type}
+                        </Badge>
+                        <Badge tone="slate">{apr.branch}</Badge>
+                        <span className="text-xs text-slate-400">{apr.refId}</span>
+                      </div>
+                      <p className="mt-1 text-sm font-semibold text-slate-900">{apr.detail}</p>
+                      <p className="text-xs text-slate-500">
+                        Requested by <span className="font-medium text-slate-700">{apr.requestedBy}</span> · {apr.date}
+                      </p>
                     </div>
-                    <p className="mt-1 text-sm font-semibold text-slate-900">{apr.detail}</p>
-                    <p className="text-xs text-slate-500">
-                      Requested by <span className="font-medium text-slate-700">{apr.requestedBy}</span> · {apr.date}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 sm:flex-col sm:items-end">
-                    <span className="text-base font-extrabold text-slate-900 tabular-nums">{formatINR(apr.amount)}</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        disabled={!isOwner}
-                        onClick={() => onApprove(apr.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
-                        title={!isOwner ? 'Only Owner can approve' : 'Approve with Owner OTP'}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> {t.approve}
-                      </button>
-                      <button
-                        disabled={!isOwner}
-                        onClick={() => onReject(apr.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <XCircle className="h-3.5 w-3.5" /> {t.reject}
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-end">
+                      <span className="text-base font-extrabold text-slate-900 tabular-nums">{formatINR(apr.amount)}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {canDecideHere ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => onApprove(apr.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> {t.approve}
+                            </button>
+                            <button
+                              onClick={() => onReject(apr.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> {t.reject}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone="amber">Pending Accountant</Badge>
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(apr.type === 'Expense Claim' ? 'expenses' : 'bills')}
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              Inspect →
+                            </button>
+                          </div>
+                        )}
+                        {isOwner && (
+                          <div className="ml-0.5 border-l border-slate-200 pl-1.5">
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`Delete approval queue item ${apr.id}?`)) onDeleteApproval?.(apr.id);
+                              }}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              title="Delete Approval Item"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
+          <PaginationBar
+            page={approvalsPage.page}
+            totalPages={approvalsPage.totalPages}
+            totalItems={approvalsPage.totalItems}
+            pageSize={10}
+            onPageChange={approvalsPage.setPage}
+          />
         </Card>
 
         {/* Live Fraud Feed */}
@@ -218,30 +256,57 @@ export function DashboardView({
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Caught Fraud Alerts (Live)</h3>
-              <p className="text-xs text-slate-500">Click any alert to inspect the locked module.</p>
+              <p className="text-xs text-slate-500">Click any alert to inspect details.</p>
             </div>
             <Badge tone="red">{filteredFlags.length}</Badge>
           </div>
-          <div className="max-h-[340px] divide-y divide-slate-100 overflow-y-auto">
-            {filteredFlags.map((flag, idx) => (
-              <button
-                key={idx}
-                onClick={() => onNavigate(flag.tab)}
-                className="flex w-full items-start gap-3 px-5 py-3 text-left transition hover:bg-slate-50"
+          <div className="divide-y divide-slate-100 flex-1 overflow-y-auto">
+            {flagsPage.paginatedItems.map((flag, idx) => (
+              <div
+                key={flag.key || idx}
+                className="flex w-full items-start gap-2 px-5 py-3 transition hover:bg-slate-50"
               >
-                <div className={`mt-0.5 rounded-full p-1.5 ${flag.severity === 'critical' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{flag.module}</span>
-                    <Badge tone="slate">{flag.branch}</Badge>
+                <button
+                  onClick={() => onNavigate(flag.tab)}
+                  className="flex flex-1 min-w-0 items-start gap-3 text-left"
+                >
+                  <div className={`mt-0.5 rounded-full p-1.5 ${flag.severity === 'critical' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
+                    <AlertTriangle className="h-3.5 w-3.5" />
                   </div>
-                  <p className="mt-0.5 text-xs font-medium text-slate-800">{flag.text}</p>
-                </div>
-              </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{flag.module}</span>
+                      <Badge tone="slate">{flag.branch}</Badge>
+                    </div>
+                    <p className="mt-0.5 text-xs font-medium text-slate-800">{flag.text}</p>
+                  </div>
+                </button>
+                {isOwner && (
+                  <div className="shrink-0 border-l border-slate-200 pl-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Delete this alert from Live Alerts?')) {
+                          onDismissAlert?.(flag);
+                        }
+                      }}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                      title="Delete Alert"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
+          <PaginationBar
+            page={flagsPage.page}
+            totalPages={flagsPage.totalPages}
+            totalItems={flagsPage.totalItems}
+            pageSize={10}
+            onPageChange={flagsPage.setPage}
+          />
         </Card>
       </div>
 

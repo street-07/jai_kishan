@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { connectDB } from './config/db.js';
+import { runEveningClosingUpdate } from './utils/cashScheduler.js';
 import {
   Approval,
   AuditLog,
@@ -9,9 +10,11 @@ import {
   Broker,
   ChecklistItem,
   DailyCashSnapshot,
+  DismissedAlert,
   Expense,
   FuelLog,
   Inquiry,
+  InstallmentReminder,
   JobCard,
   ManualBill,
   OldTractorPurchase,
@@ -31,6 +34,7 @@ import {
   INITIAL_EXPENSES,
   INITIAL_FUEL_LOGS,
   INITIAL_INQUIRIES,
+  INITIAL_INSTALLMENT_REMINDERS,
   INITIAL_JOB_CARDS,
   INITIAL_MANUAL_BILLS,
   INITIAL_OLD_TRACTORS,
@@ -62,6 +66,8 @@ async function seed() {
     OldTractorPurchase.deleteMany({}),
     Inquiry.deleteMany({}),
     DailyCashSnapshot.deleteMany({}),
+    InstallmentReminder.deleteMany({}),
+    DismissedAlert.deleteMany({}),
   ]);
 
   const ownerHash = await bcrypt.hash('owner123', 10);
@@ -70,7 +76,7 @@ async function seed() {
   await User.insertMany([
     {
       name: 'Rajesh Sharma (Owner)',
-      email: 'owner@tractorops.in',
+      email: 'ujjwalmehta187@gmail.com',
       passwordHash: ownerHash,
       role: 'owner',
       branch: 'ALL',
@@ -105,11 +111,20 @@ async function seed() {
       active: true,
     },
     {
-      name: 'Raju Mistry (Workshop)',
-      email: 'mechanic@tractorops.in',
+      name: 'Deepa Verma (Branch 2 Store)',
+      email: 'store2@tractorops.in',
       passwordHash: staffHash,
-      role: 'mechanic',
-      branch: 'HQ',
+      role: 'storekeeper',
+      branch: 'B2',
+      phone: '9826000006',
+      active: true,
+    },
+    {
+      name: 'Raju Sharma (Parts Manager)',
+      email: 'parts@tractorops.in',
+      passwordHash: staffHash,
+      role: 'parts_manager',
+      branch: 'ALL',
       phone: '9826000005',
       active: true,
     },
@@ -131,13 +146,16 @@ async function seed() {
   await ChecklistItem.insertMany(INITIAL_CHECKLIST);
   await OldTractorPurchase.insertMany(INITIAL_OLD_TRACTORS);
   await Inquiry.insertMany(INITIAL_INQUIRIES);
+  await InstallmentReminder.insertMany(INITIAL_INSTALLMENT_REMINDERS);
+  await runEveningClosingUpdate('Initial Seed Sync');
 
   console.log('[Seed] Done! Seeded MongoDB database "tractorops" with:');
-  console.log('  Owner Login  -> owner@tractorops.in / owner123');
+  console.log('  Admin Login  -> ujjwalmehta187@gmail.com / owner123');
   console.log('  Office Login -> manager@tractorops.in / office123');
   console.log('                  accountant@tractorops.in / office123');
   console.log('                  store1@tractorops.in / office123');
-  console.log('                  mechanic@tractorops.in / office123');
+  console.log('                  store2@tractorops.in / office123');
+  console.log('                  parts@tractorops.in / office123');
   process.exit(0);
 }
 

@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Building2, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Building2, ShieldCheck } from 'lucide-react';
 import { apiFetch, setToken } from '../api';
 import { CustomerDetailView } from '../components/CustomerDetailView';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { useSwipeBack } from '../utils/useSwipeBack';
 
 export function CustomerDetailPage({ portal, user }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const swipeHandlers = useSwipeBack();
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
@@ -63,11 +66,71 @@ export function CustomerDetailPage({ portal, user }) {
     }
   };
 
+  const handleEditComment = async (saleId, commentId, text) => {
+    try {
+      await apiFetch(`/api/sales/${saleId}/comments/${commentId}`, { method: 'PATCH', portal, body: { text } });
+      await load();
+      notify('Comment updated!', 'success');
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    }
+  };
+
+  const handleDeleteComment = async (saleId, commentId) => {
+    try {
+      await apiFetch(`/api/sales/${saleId}/comments/${commentId}`, { method: 'DELETE', portal });
+      await load();
+      notify('Comment deleted!', 'success');
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    }
+  };
+
   const handleAddPayment = async (saleId, body) => {
     try {
       await apiFetch(`/api/sales/${saleId}/payments`, { method: 'POST', portal, body });
       await load();
       notify('Installment payment recorded in MongoDB!', 'success');
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    }
+  };
+
+  const handleAddInstallment = async (body) => {
+    try {
+      await apiFetch('/api/installments', { method: 'POST', portal, body });
+      await load();
+      notify('Next installment date & message saved!', 'success');
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    }
+  };
+
+  const handleUpdateInstallment = async (remId, body) => {
+    try {
+      await apiFetch(`/api/installments/${remId}`, { method: 'PATCH', portal, body });
+      await load();
+      notify('Installment schedule updated!', 'success');
+      return true;
+    } catch (err) {
+      notify(err.message, 'error');
+      return false;
+    }
+  };
+
+  const handleDeleteInstallment = async (remId) => {
+    try {
+      await apiFetch(`/api/installments/${remId}`, { method: 'DELETE', portal });
+      await load();
+      notify('Installment schedule deleted!', 'success');
       return true;
     } catch (err) {
       notify(err.message, 'error');
@@ -96,7 +159,7 @@ export function CustomerDetailPage({ portal, user }) {
   };
 
   return (
-    <div className={`min-h-screen ${isOwnerPortal ? 'bg-slate-50' : 'bg-slate-100/80'} text-slate-900`}>
+    <div {...swipeHandlers} className={`min-h-screen ${isOwnerPortal ? 'bg-slate-50' : 'bg-slate-100/80'} text-slate-900 dark:bg-slate-950 dark:text-slate-100`}>
       <header className={`sticky top-0 z-30 border-b ${isOwnerPortal ? 'bg-slate-950 text-white border-emerald-900/60' : 'bg-white text-slate-900 border-sky-200'}`}>
         <div className="mx-auto flex max-w-[1360px] items-center justify-between px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
@@ -104,11 +167,21 @@ export function CustomerDetailPage({ portal, user }) {
               {isOwnerPortal ? <ShieldCheck className="h-5 w-5" /> : <Building2 className="h-5 w-5" />}
             </div>
             <div>
-              <h1 className="text-sm font-extrabold">{isOwnerPortal ? 'Jai Kishan Trader — Owner Console' : 'Jai Kishan Trader — Office Desk'} · Customer File</h1>
+              <h1 className="text-sm font-extrabold">{isOwnerPortal ? 'Jai Kishan Traders — Admin Console' : 'Jai Kishan Traders — Office Desk'} · Customer File</h1>
               <p className={`text-[11px] ${isOwnerPortal ? 'text-slate-400' : 'text-slate-500'}`}>
                 Signed in: {user?.name} ({user?.role?.toUpperCase()})
               </p>
             </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(backPath, { state: { tab: 'sales' } })}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${isOwnerPortal ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Sales
+            </button>
+            <ThemeToggle darkHeader={isOwnerPortal} />
           </div>
         </div>
       </header>
@@ -122,11 +195,17 @@ export function CustomerDetailPage({ portal, user }) {
           <CustomerDetailView
             sale={payload.sale}
             brokers={payload.brokers}
+            installmentReminders={payload.installmentReminders || []}
             role={user?.role}
             onBack={() => navigate(backPath, { state: { tab: 'sales' } })}
             onSaveDetails={handleSaveDetails}
             onAddComment={handleAddComment}
+            onEditComment={handleEditComment}
+            onDeleteComment={handleDeleteComment}
             onAddPayment={handleAddPayment}
+            onAddInstallment={handleAddInstallment}
+            onUpdateInstallment={handleUpdateInstallment}
+            onDeleteInstallment={handleDeleteInstallment}
             onAttemptGatePass={handleAttemptGatePass}
             onFixInsuranceCode={handleFixInsuranceCode}
           />

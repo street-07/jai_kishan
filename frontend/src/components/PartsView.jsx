@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Badge, Card, RbacHiddenPill, SectionHeader } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
 
 const BRANCH_NAMES = {
@@ -36,6 +37,9 @@ export function PartsView({
   const [receiveQty, setReceiveQty] = useState(0);
   const [cycleAudit, setCycleAudit] = useState([]);
   const [partSearch, setPartSearch] = useState('');
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [partsSubTab, setPartsSubTab] = useState('stock'); // stock | transfers
+  const [transferFilter, setTransferFilter] = useState('ALL');
   const [dispatchPartSearch, setDispatchPartSearch] = useState('');
 
   const [tForm, setTForm] = useState({
@@ -59,13 +63,39 @@ export function PartsView({
   });
 
   const isOwner = role === 'owner';
-  const canAddPart = role === 'owner' || role === 'accountant';
+  const isPartsManager = role === 'parts_manager';
+  const canAddPart = ['owner', 'accountant', 'parts_manager'].includes(role);
+  const canDeleteParts = ['owner', 'parts_manager'].includes(role);
 
   const filteredParts = useMemo(() => {
     const q = partSearch.toLowerCase().trim();
-    if (!q) return parts;
-    return parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q));
-  }, [parts, partSearch]);
+    return parts.filter((p) => {
+      if (lowStockOnly && p.stock.HQ > 2 && p.stock.B1 > 2 && p.stock.B2 > 2) return false;
+      if (!q) return true;
+      return `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q);
+    });
+  }, [parts, partSearch, lowStockOnly]);
+
+  const inTransitCount = useMemo(
+    () => transfers.filter((tr) => tr.status === 'In-Transit').length,
+    [transfers]
+  );
+
+  const filteredTransfers = useMemo(() => {
+    if (transferFilter === 'ALL') return transfers;
+    return transfers.filter((tr) => tr.status === transferFilter);
+  }, [transfers, transferFilter]);
+
+  const partsPage = usePagination(filteredParts, 10);
+  const transfersPage = usePagination(filteredTransfers, 10);
+
+  useEffect(() => {
+    partsPage.setPage(1);
+  }, [partSearch, lowStockOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    transfersPage.setPage(1);
+  }, [transferFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dispatchFilteredParts = useMemo(() => {
     const q = dispatchPartSearch.toLowerCase().trim();
@@ -126,36 +156,63 @@ export function PartsView({
     <div className="space-y-5">
       <SectionHeader
         title={t.nav.parts}
-        subtitle="4-Step Inter-Branch Transfer (From → To) + Spare Part Search + Part Entry (Admin & Accountant)."
+        subtitle="4-Step Inter-Branch Transfer (From → To) aur Live Spare-Part Stock across 3 offices."
         action={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             {isOwner && (
               <button
                 onClick={runSurpriseAudit}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                <Shuffle className="h-4 w-4 text-violet-600" /> Surprise Cycle-Count
+                <Shuffle className="h-4 w-4 text-violet-600" /> Surprise Audit
               </button>
             )}
             {canAddPart && (
               <button
                 onClick={() => setShowAddPart(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 hover:bg-sky-100"
               >
-                <Plus className="h-4 w-4" /> Add Spare Part
+                <Plus className="h-4 w-4 text-sky-700" /> Add Spare Part
               </button>
             )}
-            {(role === 'owner' || role === 'manager' || role === 'storekeeper') && (
+            {(role === 'owner' || role === 'manager' || role === 'storekeeper' || role === 'parts_manager') && (
               <button
                 onClick={() => setShowTransfer(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
               >
-                <ArrowRightLeft className="h-4 w-4" /> Dispatch Stock (From → To)
+                <ArrowRightLeft className="h-4 w-4" /> Dispatch Stock
               </button>
             )}
-          </>
+          </div>
         }
       />
+
+      {/* Sub-Tab Switcher: Stock Matrix vs Inter-Branch Transfers */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
+        <button
+          type="button"
+          onClick={() => setPartsSubTab('stock')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            partsSubTab === 'stock' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Spare Parts Stock ({parts.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setPartsSubTab('transfers')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            partsSubTab === 'transfers' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <ArrowRightLeft className="h-3.5 w-3.5" /> Inter-Branch Transfers ({transfers.length})
+          {inTransitCount > 0 && (
+            <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${partsSubTab === 'transfers' ? 'bg-white/25 text-white' : 'bg-amber-500 text-white'}`}>
+              {inTransitCount}
+            </span>
+          )}
+        </button>
+      </div>
 
       {cycleAudit.length > 0 && (
         <Card className="border-violet-200 bg-violet-50/60 p-4">
@@ -176,161 +233,213 @@ export function PartsView({
         </Card>
       )}
 
-      {/* Search Bar for Spare Parts (Available on all dashboards) */}
-      <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            value={partSearch}
-            onChange={(e) => setPartSearch(e.target.value)}
-            placeholder="Search spare parts by SKU, Part Name or Category..."
-            className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-600"
-          />
-        </div>
-        <div className="text-xs font-semibold text-slate-500">
-          Showing <strong className="text-slate-900">{filteredParts.length}</strong> of {parts.length} spare parts
-        </div>
-      </Card>
-
-      {/* Multi-Branch Stock Matrix */}
-      <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h3 className="text-sm font-bold text-slate-900">Live Stock Across All 3 Offices</h3>
-          <p className="text-xs text-slate-500">Part Entry is restricted to Admin & Accountant. Delete option is Admin-only.</p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-4 py-3">SKU / Spare Part</th>
-                <th className="px-4 py-3 text-right">Purchase Cost</th>
-                <th className="px-4 py-3 text-right">Min Sell Price</th>
-                <th className="px-4 py-3 text-right">MRP</th>
-                <th className="px-4 py-3 text-center">Main HQ</th>
-                <th className="px-4 py-3 text-center">Branch 1</th>
-                <th className="px-4 py-3 text-center">Branch 2</th>
-                <th className="px-4 py-3 text-center">In-Transit</th>
-                {isOwner && <th className="px-4 py-3 text-right">Delete</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 tabular-nums">
-              {filteredParts.length === 0 ? (
-                <tr>
-                  <td colSpan={isOwner ? 9 : 8} className="px-4 py-8 text-center text-slate-500">
-                    No spare parts match "{partSearch}".
-                  </td>
-                </tr>
-              ) : (
-                filteredParts.map((p) => {
-                  const inTrans = (p.inTransit?.HQ || 0) + (p.inTransit?.B1 || 0) + (p.inTransit?.B2 || 0);
-                  return (
-                    <tr key={p.sku} className="hover:bg-slate-50">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-slate-400">{p.sku}</span>
-                          <span className="font-bold text-slate-900">{p.name}</span>
-                          {p.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
-                        </div>
-                        <div className="text-[11px] text-slate-500">{p.category}</div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {isOwner ? (
-                          <span className="font-semibold text-slate-700">{formatINR(p.purchaseCost)}</span>
-                        ) : (
-                          <RbacHiddenPill />
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold text-amber-700">{formatINR(p.minSellingPrice)}</td>
-                      <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(p.mrp)}</td>
-                      <td className="px-4 py-3 text-center font-bold text-slate-800">{p.stock.HQ}</td>
-                      <td className={`px-4 py-3 text-center font-bold ${p.stock.B1 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B1}</td>
-                      <td className={`px-4 py-3 text-center font-bold ${p.stock.B2 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B2}</td>
-                      <td className="px-4 py-3 text-center">
-                        {inTrans > 0 ? <Badge tone="blue">{inTrans} moving</Badge> : <span className="text-slate-300">—</span>}
-                      </td>
-                      {isOwner && (
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            onClick={() => {
-                              if (window.confirm(`Delete spare part ${p.sku} (${p.name})?`)) {
-                                onDeletePart?.(p.sku);
-                              }
-                            }}
-                            className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
-                            title="Admin Delete Part"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {/* Inter-Branch Transfers */}
-      <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <ArrowRightLeft className="h-4 w-4 text-emerald-700" />
-            4-Step Inter-Branch Transfer (IBT) Log
-          </h3>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {transfers.map((tr) => (
-            <div key={tr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-slate-900">{tr.id}</span>
-                  <Badge tone="blue">From: {tr.fromBranch} → To: {tr.toBranch}</Badge>
-                  {tr.status === 'In-Transit' && <Badge tone="amber">In-Transit</Badge>}
-                  {tr.status === 'Verified' && <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Verified</Badge>}
-                  {isOwner && tr.status === 'Shortage Flagged' && <Badge tone="red"><AlertTriangle className="h-3 w-3" /> Shortage Flagged</Badge>}
-                </div>
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {tr.partName} <span className="text-slate-500 font-normal">({tr.sku})</span>
-                </p>
-                <p className="text-xs text-slate-500">
-                  Dispatched: <strong>{tr.qtyDispatched}</strong> · Received: <strong>{tr.qtyReceived ?? 'Pending'}</strong> · {tr.note}
-                </p>
+      {partsSubTab === 'stock' ? (
+        <>
+          {/* Search Bar + Low Stock Filter */}
+          <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap flex-1 items-center gap-2.5">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  value={partSearch}
+                  onChange={(e) => setPartSearch(e.target.value)}
+                  placeholder="Search spare parts by SKU, Part Name or Category..."
+                  className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-600"
+                />
               </div>
-              <div className="flex items-center gap-2">
-                {tr.status === 'In-Transit' && (
-                  <button
-                    onClick={() => openReceive(tr)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                  >
-                    <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
-                  </button>
-                )}
-                {isOwner && (
-                  <button
-                    onClick={() => {
-                      if (window.confirm(`Delete stock transfer ${tr.id}?`)) {
-                        onDeleteTransfer?.(tr.id);
-                      }
-                    }}
-                    className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
-                    title="Admin Delete Transfer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() => setLowStockOnly((v) => !v)}
+                className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                  lowStockOnly
+                    ? 'border-rose-400 bg-rose-50 text-rose-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {lowStockOnly ? 'Showing Low Stock (≤2)' : 'Filter: Low Stock Only'}
+              </button>
             </div>
-          ))}
-        </div>
-      </Card>
+            <div className="text-xs font-semibold text-slate-500">
+              Showing <strong className="text-slate-900">{filteredParts.length}</strong> of {parts.length} spare parts
+            </div>
+          </Card>
 
-      {/* Add Spare Part Modal (Admin & Accountant Only) */}
+          {/* Multi-Branch Stock Matrix */}
+          <Card className="overflow-hidden">
+            <div className="border-b border-slate-200 px-5 py-3.5">
+              <h3 className="text-sm font-bold text-slate-900">Live Stock Across All 3 Offices</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">SKU / Spare Part</th>
+                    {!isPartsManager && <th className="px-4 py-3 text-right">Purchase Cost</th>}
+                    {!isPartsManager && <th className="px-4 py-3 text-right">Min Sell Price</th>}
+                    {!isPartsManager && <th className="px-4 py-3 text-right">MRP</th>}
+                    <th className="px-4 py-3 text-center">Main HQ</th>
+                    <th className="px-4 py-3 text-center">Branch 1</th>
+                    <th className="px-4 py-3 text-center">Branch 2</th>
+                    <th className="px-4 py-3 text-center">In-Transit</th>
+                    {canDeleteParts && <th className="px-4 py-3 text-right">Delete</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {partsPage.paginatedItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={canDeleteParts ? (isPartsManager ? 6 : 9) : (isPartsManager ? 5 : 8)} className="px-4 py-8 text-center text-slate-500">
+                        No spare parts match your search/filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    partsPage.paginatedItems.map((p) => {
+                      const inTrans = (p.inTransit?.HQ || 0) + (p.inTransit?.B1 || 0) + (p.inTransit?.B2 || 0);
+                      return (
+                        <tr key={p.sku} className="hover:bg-slate-50">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-slate-400">{p.sku}</span>
+                              <span className="font-bold text-slate-900">{p.name}</span>
+                              {p.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{p.category}</div>
+                          </td>
+                          {!isPartsManager && (
+                            <td className="px-4 py-3 text-right">
+                              {isOwner ? (
+                                <span className="font-semibold text-slate-700">{formatINR(p.purchaseCost)}</span>
+                              ) : (
+                                <RbacHiddenPill />
+                              )}
+                            </td>
+                          )}
+                          {!isPartsManager && <td className="px-4 py-3 text-right font-semibold text-amber-700">{formatINR(p.minSellingPrice)}</td>}
+                          {!isPartsManager && <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(p.mrp)}</td>}
+                          <td className="px-4 py-3 text-center font-bold text-slate-800">{p.stock.HQ}</td>
+                          <td className={`px-4 py-3 text-center font-bold ${p.stock.B1 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B1}</td>
+                          <td className={`px-4 py-3 text-center font-bold ${p.stock.B2 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B2}</td>
+                          <td className="px-4 py-3 text-center">
+                            {inTrans > 0 ? <Badge tone="blue">{inTrans} moving</Badge> : <span className="text-slate-300">—</span>}
+                          </td>
+                          {canDeleteParts && (
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                onClick={() => {
+                                  if (window.confirm(`Delete spare part ${p.sku} (${p.name})?`)) {
+                                    onDeletePart?.(p.sku);
+                                  }
+                                }}
+                                className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                                title="Delete Part"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              page={partsPage.page}
+              totalPages={partsPage.totalPages}
+              totalItems={partsPage.totalItems}
+              pageSize={10}
+              onPageChange={partsPage.setPage}
+            />
+          </Card>
+        </>
+      ) : (
+        /* Inter-Branch Transfers */
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <ArrowRightLeft className="h-4 w-4 text-emerald-700" />
+              4-Step Inter-Branch Transfer (IBT) Log ({filteredTransfers.length})
+            </h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['ALL', 'In-Transit', 'Verified', ...(isOwner ? ['Shortage Flagged'] : [])].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setTransferFilter(st)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    transferFilter === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {st === 'ALL' ? 'All' : st}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {transfersPage.paginatedItems.length === 0 ? (
+              <div className="px-5 py-10 text-center text-xs text-slate-500">No transfers found for selected filter.</div>
+            ) : (
+              transfersPage.paginatedItems.map((tr) => (
+                <div key={tr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-900">{tr.id}</span>
+                      <Badge tone="blue">From: {tr.fromBranch} → To: {tr.toBranch}</Badge>
+                      {tr.status === 'In-Transit' && <Badge tone="amber">In-Transit</Badge>}
+                      {tr.status === 'Verified' && <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Verified</Badge>}
+                      {isOwner && tr.status === 'Shortage Flagged' && <Badge tone="red"><AlertTriangle className="h-3 w-3" /> Shortage Flagged</Badge>}
+                    </div>
+                    <p className="mt-1 text-sm font-semibold text-slate-800">
+                      {tr.partName} <span className="text-slate-500 font-normal">({tr.sku})</span>
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Dispatched: <strong>{tr.qtyDispatched}</strong> · Received: <strong>{tr.qtyReceived ?? 'Pending'}</strong> · {tr.note}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {tr.status === 'In-Transit' && (
+                      <button
+                        onClick={() => openReceive(tr)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                      >
+                        <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
+                      </button>
+                    )}
+                    {canDeleteParts && (
+                      <div className="border-l border-slate-200 pl-2">
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Delete stock transfer ${tr.id}?`)) {
+                              onDeleteTransfer?.(tr.id);
+                            }
+                          }}
+                          className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                          title="Delete Transfer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <PaginationBar
+            page={transfersPage.page}
+            totalPages={transfersPage.totalPages}
+            totalItems={transfersPage.totalItems}
+            pageSize={10}
+            onPageChange={transfersPage.setPage}
+          />
+        </Card>
+      )}
+
+      {/* Add Spare Part Modal */}
       <Modal
         open={showAddPart}
         onClose={() => setShowAddPart(false)}
-        title="Add New Spare Part (Admin & Accountant)"
+        title="Add New Spare Part"
         subtitle="Add new part SKU with 3-branch opening stock, min selling price & MRP."
       >
         <form onSubmit={handleCreatePart} className="grid grid-cols-1 gap-3 sm:grid-cols-2">

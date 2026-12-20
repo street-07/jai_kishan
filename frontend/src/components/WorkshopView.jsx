@@ -7,26 +7,38 @@ import {
   Lock,
   Plus,
   Recycle,
+  Trash2,
   Wrench,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
 
 export function WorkshopView({
   t,
+  role = 'office',
   branchFilter,
   branches = [],
   jobCards,
   scrapVault,
   onResolveOldPart,
   onAttemptCloseJob,
+  onEditJobCard,
+  onDeleteJobCard,
   onAddScrap,
   onUpdateScrap,
   onSellScrap,
+  onDeleteScrap,
 }) {
+  const isOwner = role === 'owner';
   const [branchTab, setBranchTab] = useState(branchFilter === 'ALL' ? 'ALL' : branchFilter);
+  const [wsSubTab, setWsSubTab] = useState('jobs'); // jobs | scrap
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [showAddScrap, setShowAddScrap] = useState(false);
+  const [editJobTarget, setEditJobTarget] = useState(null);
+  const [editJobForm, setEditJobForm] = useState({});
   const [editTarget, setEditTarget] = useState(null);
   const [sellTarget, setSellTarget] = useState(null);
 
@@ -69,8 +81,43 @@ export function WorkshopView({
   }, [branchFilter]);
 
   const activeBranch = branchTab;
-  const visibleJobs = jobCards.filter((j) => activeBranch === 'ALL' || j.branch === activeBranch);
-  const visibleScrap = scrapVault.filter((s) => activeBranch === 'ALL' || s.branch === activeBranch);
+  const visibleJobs = jobCards.filter((j) => {
+    if (activeBranch !== 'ALL' && j.branch !== activeBranch) return false;
+    if (dateFrom && j.date < dateFrom) return false;
+    if (dateTo && j.date > dateTo) return false;
+    return true;
+  });
+  const visibleScrap = scrapVault.filter((s) => {
+    if (activeBranch !== 'ALL' && s.branch !== activeBranch) return false;
+    if (dateFrom && s.date < dateFrom) return false;
+    if (dateTo && s.date > dateTo) return false;
+    return true;
+  });
+  const jobsPage = usePagination(visibleJobs, 10);
+  const scrapPage = usePagination(visibleScrap, 10);
+
+  useEffect(() => {
+    jobsPage.setPage(1);
+    scrapPage.setPage(1);
+  }, [activeBranch, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openEditJob = (jc) => {
+    setEditJobTarget(jc);
+    setEditJobForm({
+      tractorReg: jc.tractorReg || '',
+      customer: jc.customer || '',
+      mechanic: jc.mechanic || '',
+      partName: jc.partName || '',
+      estimatedBill: jc.estimatedBill || 0,
+    });
+  };
+
+  const handleConfirmEditJob = async (e) => {
+    e.preventDefault();
+    if (!editJobTarget) return;
+    const ok = await onEditJobCard?.(editJobTarget.id, editJobForm);
+    if (ok !== false) setEditJobTarget(null);
+  };
 
   const isScrapSold = (status) => String(status || '').toLowerCase().startsWith('sold');
   const totalAvailableValue = visibleScrap
@@ -144,55 +191,93 @@ export function WorkshopView({
         title={t.nav.workshop}
         subtitle="Har branch apna Scrap Available Price & Status add kar sakta hai; sell hone par Buyer Details + Earning Price mandatory hai."
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="violet">
-              <Recycle className="h-3.5 w-3.5" /> Available Scrap: {formatINR(totalAvailableValue)}
-            </Badge>
-            <Badge tone="green">
-              Earned: {formatINR(totalEarnedValue)}
-            </Badge>
-            <button
-              onClick={() => {
-                setAddForm((prev) => ({
-                  ...prev,
-                  branch: activeBranch === 'ALL' ? 'HQ' : activeBranch,
-                }));
-                setShowAddScrap(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-            >
-              <Plus className="h-4 w-4" /> Add Scrap Item
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              setAddForm((prev) => ({
+                ...prev,
+                branch: activeBranch === 'ALL' ? 'HQ' : activeBranch,
+              }));
+              setShowAddScrap(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
+          >
+            <Plus className="h-4 w-4" /> Add Scrap Item
+          </button>
         }
       />
 
-      {/* Branch Selector Tabs */}
-      {branchFilter === 'ALL' && branches.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
-          <span className="inline-flex items-center gap-1 px-2 text-xs font-bold text-slate-500">
-            <Building2 className="h-3.5 w-3.5" /> Branch View:
-          </span>
-          {[
-            { id: 'ALL', label: 'All 3 Branches' },
-            ...branches.map((b) => ({ id: b.id, label: b.short })),
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setBranchTab(tab.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                activeBranch === tab.id
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      {/* Branch & Date Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+        {branchFilter === 'ALL' && branches.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 px-2 text-xs font-bold text-slate-500">
+              <Building2 className="h-3.5 w-3.5" /> Branch View:
+            </span>
+            {[
+              { id: 'ALL', label: 'All 3 Branches' },
+              ...branches.map((b) => ({ id: b.id, label: b.short })),
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setBranchTab(tab.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  activeBranch === tab.id
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : <div />}
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-slate-500">Date:</span>
+          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+          <span className="text-slate-400">to</span>
+          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+          {(dateFrom || dateTo) && (
+            <button onClick={() => { setDateFrom(''); setDateTo(''); }} className="font-semibold text-rose-600 hover:underline">Clear</button>
+          )}
         </div>
-      )}
+      </div>
+
+      {/* Sub-Tab Switcher & Scrap KPI Badges */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
+          <button
+            type="button"
+            onClick={() => setWsSubTab('jobs')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              wsSubTab === 'jobs' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Wrench className="h-3.5 w-3.5" /> Job Cards ({visibleJobs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setWsSubTab('scrap')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              wsSubTab === 'scrap' ? 'bg-violet-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Recycle className="h-3.5 w-3.5" /> Scrap Vault &amp; Sales ({visibleScrap.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="violet">
+            <Recycle className="h-3.5 w-3.5" /> Available Scrap: {formatINR(totalAvailableValue)}
+          </Badge>
+          <Badge tone="green">
+            Scrap Earned: {formatINR(totalEarnedValue)}
+          </Badge>
+        </div>
+      </div>
 
       {/* Job Cards */}
+      {wsSubTab === 'jobs' && (
       <Card className="overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-3.5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -207,7 +292,7 @@ export function WorkshopView({
           {visibleJobs.length === 0 ? (
             <div className="px-5 py-6 text-center text-xs text-slate-500">No job cards in {activeBranch}.</div>
           ) : (
-            visibleJobs.map((jc) => {
+            jobsPage.paginatedItems.map((jc) => {
               const surrendered = jc.oldPartStatus !== 'Pending Surrender';
               return (
                 <div key={jc.id} className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
@@ -229,20 +314,20 @@ export function WorkshopView({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {jc.status === 'Open' && !surrendered && (
-                      <>
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1">
                         <button
                           onClick={() => onResolveOldPart(jc.id, 'Locked in Scrap Cage')}
-                          className="rounded-lg border border-violet-300 bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-100"
+                          className="rounded-md border border-violet-300 bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-800 hover:bg-violet-100"
                         >
                           Lock in Scrap Cage + Photo
                         </button>
                         <button
                           onClick={() => onResolveOldPart(jc.id, 'Returned to Customer (Signed)')}
-                          className="rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                          className="rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100"
                         >
                           Returned to Customer
                         </button>
-                      </>
+                      </div>
                     )}
                     {jc.status === 'Open' && (
                       <button
@@ -252,25 +337,52 @@ export function WorkshopView({
                         <CheckCircle2 className="h-3.5 w-3.5" /> Close Job Card
                       </button>
                     )}
+                    <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2">
+                      <button
+                        onClick={() => openEditJob(jc)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        title="Edit Job Card"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" /> Edit
+                      </button>
+                      {isOwner && onDeleteJobCard && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`Delete Job Card ${jc.id} (${jc.customer})?`)) onDeleteJobCard(jc.id);
+                          }}
+                          className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                          title="Delete Job Card"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
             })
           )}
         </div>
+        <PaginationBar
+          page={jobsPage.page}
+          totalPages={jobsPage.totalPages}
+          totalItems={jobsPage.totalItems}
+          pageSize={10}
+          onPageChange={jobsPage.setPage}
+        />
       </Card>
+      )}
 
       {/* Branch Scrap Vault & Buyer Earnings */}
+      {wsSubTab === 'scrap' && (
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Lock className="h-4 w-4 text-violet-700" />
-              Branch Scrap Inventory, Available Price & Buyer Sale Ledger
+              Branch Scrap Inventory, Available Price &amp; Buyer Sale Ledger ({visibleScrap.length})
             </h3>
-            <p className="text-xs text-slate-500">
-              Har branch ka scrap available price & status track hota hai; sell hone par Buyer Name, Phone, Place aur Earning Price record hoti hai.
-            </p>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -289,14 +401,14 @@ export function WorkshopView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
-              {visibleScrap.length === 0 ? (
+              {scrapPage.paginatedItems.length === 0 ? (
                 <tr>
                   <td colSpan="9" className="px-4 py-8 text-center text-slate-500">
                     No scrap entries in {activeBranch}. Click "+ Add Scrap Item" to add.
                   </td>
                 </tr>
               ) : (
-                visibleScrap.map((s) => {
+                scrapPage.paginatedItems.map((s) => {
                   const sold = isScrapSold(s.status);
                   return (
                     <tr key={s.id} className="hover:bg-slate-50">
@@ -340,23 +452,37 @@ export function WorkshopView({
                         {sold && s.soldAmount > 0 ? formatINR(s.soldAmount) : '—'}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {!sold && (
-                          <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1.5">
+                          {!sold && (
+                            <>
+                              <button
+                                onClick={() => openEdit(s)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                title="Edit Available Price / Status"
+                              >
+                                <Edit3 className="h-3 w-3" /> Edit
+                              </button>
+                              <button
+                                onClick={() => openSell(s)}
+                                className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800"
+                              >
+                                Sell Scrap
+                              </button>
+                            </>
+                          )}
+                          {isOwner && onDeleteScrap && (
                             <button
-                              onClick={() => openEdit(s)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                              title="Edit Available Price / Status"
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Delete scrap entry ${s.id} (${s.item})?`)) onDeleteScrap(s.id);
+                              }}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              title="Delete Scrap Item"
                             >
-                              <Edit3 className="h-3 w-3" /> Edit
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              onClick={() => openSell(s)}
-                              className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800"
-                            >
-                              Sell Scrap
-                            </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -365,7 +491,52 @@ export function WorkshopView({
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={scrapPage.page}
+          totalPages={scrapPage.totalPages}
+          totalItems={scrapPage.totalItems}
+          pageSize={10}
+          onPageChange={scrapPage.setPage}
+        />
       </Card>
+      )}
+
+      {/* Edit Job Card Modal */}
+      <Modal
+        open={!!editJobTarget}
+        onClose={() => setEditJobTarget(null)}
+        title={`Edit Job Card — ${editJobTarget?.id}`}
+        subtitle="Changes are logged in the Admin Audit Log."
+      >
+        {editJobTarget && (
+          <form onSubmit={handleConfirmEditJob} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="text-xs font-medium text-slate-700">
+              Customer Name *
+              <input required value={editJobForm.customer} onChange={(e) => setEditJobForm({ ...editJobForm, customer: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Tractor Reg No.
+              <input value={editJobForm.tractorReg} onChange={(e) => setEditJobForm({ ...editJobForm, tractorReg: e.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Mechanic / Mistry
+              <input value={editJobForm.mechanic} onChange={(e) => setEditJobForm({ ...editJobForm, mechanic: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Estimated Bill (₹)
+              <input type="number" min="0" value={editJobForm.estimatedBill} onChange={(e) => setEditJobForm({ ...editJobForm, estimatedBill: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" />
+            </label>
+            <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+              Part Replaced *
+              <input required value={editJobForm.partName} onChange={(e) => setEditJobForm({ ...editJobForm, partName: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </label>
+            <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditJobTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800">Save Job Card</button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Add Scrap Modal (Any Branch) */}
       <Modal

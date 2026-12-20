@@ -318,23 +318,23 @@ export const INITIAL_BILL_BOOKS = [
 ];
 
 export const INITIAL_MANUAL_BILLS = [
-  { id: 'MB-1', bookId: 'HQ-BK01', serialNo: 1001, branch: 'HQ', date: '2026-12-17', customer: 'Hariram Sahu', customerPlace: 'Pipariya Kalan', vehicleNo: 'MP-15-TR-1102', sku: 'PRT-103', qty: 1, billedAmount: 2200, paidAmount: 2200, paymentStatus: 'Paid', minExpected: 2050, paymentMode: 'UPI', photoHash: 'hash_mb_1001', syncStatus: 'Synced', flags: [] },
-  { id: 'MB-2', bookId: 'HQ-BK01', serialNo: 1002, branch: 'HQ', date: '2026-12-17', customer: 'Babulal Kurmi', customerPlace: 'Semra Bujurg', vehicleNo: 'MP-15-AB-3381', sku: 'PRT-108', qty: 2, billedAmount: 1500, paidAmount: 800, paymentStatus: 'Half Paid', minExpected: 1360, paymentMode: 'Cash', photoHash: 'hash_mb_1002', syncStatus: 'Synced', flags: [] },
-  { id: 'MB-3', bookId: 'HQ-BK01', serialNo: 1003, branch: 'HQ', date: '2026-12-18', customer: 'Mohan Lal', customerPlace: 'Bada Gaon', vehicleNo: '', sku: 'PRT-101', qty: 1, billedAmount: 3300, paidAmount: 0, paymentStatus: 'Unpaid', minExpected: 3100, paymentMode: 'Credit', photoHash: 'hash_mb_1003', syncStatus: 'Synced', flags: [] },
+  { id: 'MB-1', bookId: 'HQ-BK01', serialNo: 1001, branch: 'HQ', date: '2026-12-17', customer: 'Hariram Sahu', customerPlace: 'Pipariya Kalan', vehicleNo: 'MP-15-TR-1102', sku: 'PRT-103', qty: 1, billedAmount: 2200, paidAmount: 2200, paymentStatus: 'Paid', minExpected: 2050, paymentMode: 'UPI', photoHash: 'hash_mb_1001', syncStatus: 'Synced', approvalStatus: 'Approved', approvedBy: 'Anil Gupta (Accountant)', approvedAt: '2026-12-17 18:10', stockDeducted: true, flags: [] },
+  { id: 'MB-2', bookId: 'HQ-BK01', serialNo: 1002, branch: 'HQ', date: '2026-12-17', customer: 'Babulal Kurmi', customerPlace: 'Semra Bujurg', vehicleNo: 'MP-15-AB-3381', sku: 'PRT-108', qty: 2, billedAmount: 1500, paidAmount: 800, paymentStatus: 'Half Paid', minExpected: 1360, paymentMode: 'Cash', photoHash: 'hash_mb_1002', syncStatus: 'Synced', approvalStatus: 'Approved', approvedBy: 'Anil Gupta (Accountant)', approvedAt: '2026-12-17 18:15', stockDeducted: true, flags: [] },
+  { id: 'MB-3', bookId: 'HQ-BK01', serialNo: 1003, branch: 'HQ', date: '2026-12-18', customer: 'Mohan Lal', customerPlace: 'Bada Gaon', vehicleNo: '', sku: 'PRT-101', qty: 1, billedAmount: 3300, paidAmount: 0, paymentStatus: 'Unpaid', minExpected: 3100, paymentMode: 'Credit', photoHash: 'hash_mb_1003', syncStatus: 'Synced', approvalStatus: 'Pending', approvedBy: '', approvedAt: '', stockDeducted: false, flags: [] },
   // 1004 skipped intentionally -> RED ALERT!
-  { id: 'MB-4', bookId: 'HQ-BK01', serialNo: 1005, branch: 'HQ', date: '2026-12-18', customer: 'Govind Yadav', customerPlace: 'Rampur', vehicleNo: 'MP-15-CD-5510', sku: 'PRT-106', qty: 1, billedAmount: 950, paidAmount: 950, paymentStatus: 'Paid', minExpected: 1450, paymentMode: 'Cash', photoHash: 'hash_mb_1005', syncStatus: 'Synced', flags: ['Below Min Price (₹950 vs ₹1,450)', 'Skipped Serial #1004'] },
-  { id: 'MB-5', bookId: 'B1-BK02', serialNo: 2001, branch: 'B1', date: '2026-12-18', customer: 'Shankar Lodhi', customerPlace: 'Tehsil North', vehicleNo: 'MP-15-XY-7821', sku: 'PRT-102', qty: 1, billedAmount: 4950, paidAmount: 4950, paymentStatus: 'Paid', minExpected: 4650, paymentMode: 'UPI', photoHash: 'hash_mb_2001', syncStatus: 'Synced', flags: [] },
-  { id: 'MB-6', bookId: 'B1-BK02', serialNo: 2002, branch: 'B1', date: '2026-12-19', customer: 'Karan Dubey', customerPlace: 'Khamariya', vehicleNo: '', sku: 'PRT-104', qty: 1, billedAmount: 0, paidAmount: 0, paymentStatus: 'Unpaid', minExpected: 7100, paymentMode: 'Free/Goodwill', photoHash: 'hash_mb_2002', syncStatus: 'Synced', flags: ['Unauthorized Free Part (Owner Approval Missing)'] },
-  { id: 'MB-7', bookId: 'B2-BK03', serialNo: 3001, branch: 'B2', date: '2026-12-19', customer: 'Prakash Jain', customerPlace: 'Highway Mandi', vehicleNo: 'MP-15-GH-2104', sku: 'PRT-105', qty: 1, billedAmount: 2550, paidAmount: 1200, paymentStatus: 'Half Paid', minExpected: 2400, paymentMode: 'Cash', photoHash: 'hash_mb_3001', syncStatus: 'Synced', flags: [] },
-  { id: 'MB-8', bookId: 'B2-BK03', serialNo: 3002, branch: 'B2', date: '2026-12-19', customer: 'Raghavendra Patel', customerPlace: 'Mandi Road', vehicleNo: 'MP-15-TR-9981', sku: 'PRT-103', qty: 2, billedAmount: 4200, paidAmount: 0, paymentStatus: 'Unpaid', minExpected: 4100, paymentMode: 'Credit', photoHash: 'hash_mb_3002', syncStatus: 'Synced', flags: [] },
+  { id: 'MB-4', bookId: 'HQ-BK01', serialNo: 1005, branch: 'HQ', date: '2026-12-18', customer: 'Govind Yadav', customerPlace: 'Rampur', vehicleNo: 'MP-15-CD-5510', sku: 'PRT-106', qty: 1, billedAmount: 950, paidAmount: 950, paymentStatus: 'Paid', minExpected: 1450, paymentMode: 'Cash', photoHash: 'hash_mb_1005', syncStatus: 'Synced', approvalStatus: 'Pending', approvedBy: '', approvedAt: '', stockDeducted: false, flags: ['Below Min Price (₹950 vs ₹1,450)', 'Skipped Serial #1004'] },
+  { id: 'MB-5', bookId: 'B1-BK02', serialNo: 2001, branch: 'B1', date: '2026-12-18', customer: 'Shankar Lodhi', customerPlace: 'Tehsil North', vehicleNo: 'MP-15-XY-7821', sku: 'PRT-102', qty: 1, billedAmount: 4950, paidAmount: 4950, paymentStatus: 'Paid', minExpected: 4650, paymentMode: 'UPI', photoHash: 'hash_mb_2001', syncStatus: 'Synced', approvalStatus: 'Approved', approvedBy: 'Anil Gupta (Accountant)', approvedAt: '2026-12-18 19:00', stockDeducted: true, flags: [] },
+  { id: 'MB-6', bookId: 'B1-BK02', serialNo: 2002, branch: 'B1', date: '2026-12-19', customer: 'Karan Dubey', customerPlace: 'Khamariya', vehicleNo: '', sku: 'PRT-104', qty: 1, billedAmount: 0, paidAmount: 0, paymentStatus: 'Unpaid', minExpected: 7100, paymentMode: 'Free/Goodwill', photoHash: 'hash_mb_2002', syncStatus: 'Synced', approvalStatus: 'Pending', approvedBy: '', approvedAt: '', stockDeducted: false, flags: ['Unauthorized Free Part (Accountant/Owner Approval Missing)'] },
+  { id: 'MB-7', bookId: 'B2-BK03', serialNo: 3001, branch: 'B2', date: '2026-12-19', customer: 'Prakash Jain', customerPlace: 'Highway Mandi', vehicleNo: 'MP-15-GH-2104', sku: 'PRT-105', qty: 1, billedAmount: 2550, paidAmount: 1200, paymentStatus: 'Half Paid', minExpected: 2400, paymentMode: 'Cash', photoHash: 'hash_mb_3001', syncStatus: 'Synced', approvalStatus: 'Approved', approvedBy: 'Anil Gupta (Accountant)', approvedAt: '2026-12-19 19:20', stockDeducted: true, flags: [] },
+  { id: 'MB-8', bookId: 'B2-BK03', serialNo: 3002, branch: 'B2', date: '2026-12-19', customer: 'Raghavendra Patel', customerPlace: 'Mandi Road', vehicleNo: 'MP-15-TR-9981', sku: 'PRT-103', qty: 2, billedAmount: 4200, paidAmount: 0, paymentStatus: 'Unpaid', minExpected: 4100, paymentMode: 'Credit', photoHash: 'hash_mb_3002', syncStatus: 'Synced', approvalStatus: 'Pending', approvedBy: '', approvedAt: '', stockDeducted: false, flags: [] },
 ];
 
 export const INITIAL_EXPENSES = [
-  { id: 'EXP-501', date: '2026-12-18', branch: 'HQ', category: 'Electricity / Generator Diesel', amount: 1850, requestedBy: 'Accountant', mode: 'Cash', hasPhoto: true, photoHash: 'hash_exp_501', status: 'Approved', flags: [], note: 'Generator diesel 20L' },
-  { id: 'EXP-502', date: '2026-12-18', branch: 'B1', category: 'Tea / Customer Refreshment', amount: 1500, requestedBy: 'Branch 1 Manager', mode: 'Cash', hasPhoto: false, photoHash: '', status: 'Flagged', flags: ['No Bill Photo', 'Round Figure (₹1,500)'], note: 'Kachhi parchi weekly chai-samosa' },
-  { id: 'EXP-503', date: '2026-12-19', branch: 'B2', category: 'Loading / Unloading Cartage', amount: 2500, requestedBy: 'Branch 2 Manager', mode: 'Cash', hasPhoto: true, photoHash: 'hash_exp_503', status: 'Pending Owner', flags: ['Over ₹2,000 Cash Limit', 'Round Figure (₹2,500)'], note: 'Tractor unloading labour' },
-  { id: 'EXP-504', date: '2026-12-19', branch: 'HQ', category: 'Manager Cash Advance', amount: 10000, requestedBy: 'Showroom Manager', mode: 'Cash', hasPhoto: false, photoHash: '', status: 'Pending Owner', flags: ['Cash Advance to Manager (Needs OTP)'], note: 'RTO & field visit claim' },
-  { id: 'EXP-505', date: '2026-12-19', branch: 'B1', category: 'Local Conveyance', amount: 500, requestedBy: 'Branch 1 Manager', mode: 'Cash', hasPhoto: true, photoHash: 'hash_exp_503', status: 'Flagged', flags: ['Duplicate Receipt Photo!', 'Round Figure (₹500)'], note: 'Submitted again under different category' },
+  { id: 'EXP-501', date: '2026-12-18', branch: 'HQ', category: 'Electricity / Generator Diesel', amount: 1850, requestedBy: 'Accountant', mode: 'Cash', hasPhoto: true, photoHash: 'hash_exp_501', status: 'Approved', approvedBy: 'Anil Gupta (Accountant)', approvedAt: '2026-12-18 17:45', flags: [], note: 'Generator diesel 20L' },
+  { id: 'EXP-502', date: '2026-12-18', branch: 'B1', category: 'Tea / Customer Refreshment', amount: 1500, requestedBy: 'Branch 1 Manager', mode: 'Cash', hasPhoto: false, photoHash: '', status: 'Pending', approvedBy: '', approvedAt: '', flags: ['No Bill Photo', 'Round Figure (₹1,500)'], note: 'Kachhi parchi weekly chai-samosa' },
+  { id: 'EXP-503', date: '2026-12-19', branch: 'B2', category: 'Loading / Unloading Cartage', amount: 2500, requestedBy: 'Branch 2 Manager', mode: 'Cash', hasPhoto: true, photoHash: 'hash_exp_503', status: 'Pending', approvedBy: '', approvedAt: '', flags: ['Over ₹2,000 Cash Limit', 'Round Figure (₹2,500)'], note: 'Tractor unloading labour' },
+  { id: 'EXP-504', date: '2026-12-19', branch: 'HQ', category: 'Manager Cash Advance', amount: 10000, requestedBy: 'Showroom Manager', mode: 'Cash', hasPhoto: false, photoHash: '', status: 'Pending', approvedBy: '', approvedAt: '', flags: ['Cash Advance to Manager (Needs OTP)'], note: 'RTO & field visit claim' },
+  { id: 'EXP-505', date: '2026-12-19', branch: 'B1', category: 'Local Conveyance', amount: 500, requestedBy: 'Branch 1 Manager', mode: 'Cash', hasPhoto: true, photoHash: 'hash_exp_503', status: 'Pending', approvedBy: '', approvedAt: '', flags: ['Duplicate Receipt Photo!', 'Round Figure (₹500)'], note: 'Submitted again under different category' },
 ];
 
 export const INITIAL_JOB_CARDS = [
@@ -485,4 +485,35 @@ export const MONTHLY_CHART_DATA = [
   { month: 'Oct', leakage: 84000, recovered: 92000 },
   { month: 'Nov', leakage: 48000, recovered: 126000 },
   { month: 'Dec', leakage: 24000, recovered: 149000 },
+];
+
+export const INITIAL_INSTALLMENT_REMINDERS = [
+  {
+    id: 'INS-01',
+    saleId: 'SL-2402',
+    customer: 'Kailash Tiwari',
+    phone: '9893044556',
+    tractorModel: 'Swaraj 744 FE',
+    vehicleNo: 'MP-15-AB-9902',
+    branch: 'HQ',
+    nextInstallmentDate: '2026-12-20',
+    amountDue: 60000,
+    message: 'Balance down payment ₹60,000 + RC copy lene ke liye call karein.',
+    status: 'Scheduled',
+    createdBy: 'Vikram Tiwari (Manager)',
+  },
+  {
+    id: 'INS-02',
+    saleId: 'SL-2403',
+    customer: 'Devendra Singh',
+    phone: '9752033445',
+    tractorModel: 'Sonalika DI 745 III',
+    vehicleNo: 'MP-15-TR-4401',
+    branch: 'B1',
+    nextInstallmentDate: '2026-12-28',
+    amountDue: 45000,
+    message: 'Monthly finance installment reminder bhejna hai.',
+    status: 'Scheduled',
+    createdBy: 'Rajesh Sharma (Owner)',
+  },
 ];

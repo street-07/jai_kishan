@@ -7,6 +7,45 @@ function todayDateStr() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Live recalculation for a single branch whenever bills/expenses change
+export async function recalcBranchClosing(branchId) {
+  const b = await Branch.findOne({ id: branchId });
+  if (!b) return null;
+
+  const [cashBills, approvedExps] = await Promise.all([
+    ManualBill.find({ branch: b.id, paymentMode: 'Cash' }),
+    Expense.find({ branch: b.id, status: 'Approved' }),
+  ]);
+
+  const cashIn = cashBills.reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
+  const cashOut = approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const closingCash = Math.max(0, Number(b.openingCash || 0) + cashIn - cashOut);
+
+  b.closingCash = closingCash;
+  b.lastClosingSyncAt = nowTimestamp();
+  await b.save();
+
+  const dateStr = todayDateStr();
+  const snapId = `CASH-${dateStr}-${b.id}`;
+  await DailyCashSnapshot.findOneAndUpdate(
+    { id: snapId },
+    {
+      id: snapId,
+      date: dateStr,
+      branch: b.id,
+      openingCash: b.openingCash,
+      closingCash,
+      cashIn,
+      cashOut,
+      closingUpdatedAt: b.lastClosingSyncAt,
+      status: 'Synced',
+    },
+    { upsert: true, new: true }
+  );
+
+  return closingCash;
+}
+
 // 8:00 PM Night Closing Balance Calculation & Snapshot
 export async function runEveningClosingUpdate(actorName = 'System 8:00 PM Scheduler') {
   const dateStr = todayDateStr();
@@ -70,7 +109,7 @@ export async function runMorningOpeningUpdate(actorName = 'System 8:00 AM Schedu
   const results = [];
 
   for (const b of branches) {
-    const newOpening = Number(b.closingCash || b.openingCash || 0);
+    const newOpening = Number(b.closingCash ?? b.openingCash ?? 0);
     b.openingCash = newOpening;
     b.lastOpeningSyncAt = ts;
     await b.save();
@@ -83,6 +122,7 @@ export async function runMorningOpeningUpdate(actorName = 'System 8:00 AM Schedu
         date: dateStr,
         branch: b.id,
         openingCash: newOpening,
+        closingCash: Number(b.closingCash ?? newOpening),
         openingUpdatedAt: ts,
         status: 'Open (8:00 AM)',
       },

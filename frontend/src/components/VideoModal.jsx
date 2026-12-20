@@ -11,7 +11,7 @@ const SLIDES = [
   },
   {
     img: '/images/tractor-hero.jpg',
-    tag: 'JAI KISHAN TRADER SHOWROOM',
+    tag: 'JAI KISHAN TRADERS SHOWROOM',
     title: 'Ready Stock Across Main HQ, Branch 1 & Branch 2',
     subtitle: 'Instant Bank Finance · MISP Insurance · Best Old Tractor Exchange Rate',
   },
@@ -49,7 +49,7 @@ export function VideoModal({ open, onClose, onBookDemo }) {
       open={open}
       onClose={onClose}
       title="John Deere Tractor — Short Showcase Video"
-      subtitle="Jai Kishan Trader · Official Showroom Feature Reel (0:15)"
+      subtitle="Jai Kishan Traders · Official Showroom Feature Reel (0:15)"
       size="max-w-3xl"
     >
       <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-white shadow-2xl">
@@ -66,7 +66,7 @@ export function VideoModal({ open, onClose, onBookDemo }) {
           {/* Top Watermark */}
           <div className="absolute top-4 left-4 flex items-center gap-2 rounded-full bg-slate-950/75 px-3 py-1.5 backdrop-blur border border-white/15">
             <img src="/images/logo.png" alt="Logo" className="h-5 w-5 rounded-full object-cover" />
-            <span className="text-[11px] font-extrabold text-yellow-300">JAI KISHAN TRADER</span>
+            <span className="text-[11px] font-extrabold text-yellow-300">JAI KISHAN TRADERS</span>
           </div>
 
           {/* Caption Overlay */}

@@ -32,7 +32,7 @@ export function requireRoles(...allowedRoles) {
     if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
     if (!allowedRoles.includes(req.user.role)) {
       return res.status(403).json({
-        error: `Access denied for role '${req.user.role}'. Required: ${allowedRoles.join(', ')}`,
+        error: 'Access denied for this action.',
       });
     }
     next();

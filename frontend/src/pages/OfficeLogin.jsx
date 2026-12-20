@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Building2, LogIn, ShieldAlert } from 'lucide-react';
 import { apiFetch, setToken } from '../api';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 const DEMO_ACCOUNTS = [
   { label: 'Showroom Manager', email: 'manager@tractorops.in', branch: 'All Offices' },
   { label: 'Accountant', email: 'accountant@tractorops.in', branch: 'All Offices' },
-  { label: 'Branch 1 Storekeeper', email: 'store1@tractorops.in', branch: 'Branch 1 Only' },
-  { label: 'Workshop Mechanic', email: 'mechanic@tractorops.in', branch: 'HQ Workshop' },
+  { label: 'Branch 1 Storekeeper', email: 'store1@tractorops.in', branch: 'Branch 1' },
+  { label: 'Branch 2 Storekeeper', email: 'store2@tractorops.in', branch: 'Branch 2' },
+  { label: 'Parts Manager', email: 'parts@tractorops.in', branch: 'Parts & Billing' },
 ];
 
 export function OfficeLogin({ onAuthSuccess }) {
@@ -51,12 +53,15 @@ export function OfficeLogin({ onAuthSuccess }) {
       <div className="relative z-10 mx-auto w-full max-w-md">
         <div className="mb-5 flex items-center justify-between">
           <Link to="/" className="inline-flex items-center gap-2.5 text-sm font-extrabold text-white hover:text-yellow-300 transition">
-            <img src="/images/logo.png" alt="Logo" className="h-9 w-9 rounded-xl border border-yellow-400/40 object-cover" />
-            Jai Kishan Trader
+            <img src="/images/logo.png" alt="Logo" className="h-9 w-9 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain" />
+            Jai Kishan Traders
           </Link>
-          <Link to="/login" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-200 hover:text-white">
-            <ArrowLeft className="h-3.5 w-3.5" /> All Portals
-          </Link>
+          <div className="flex items-center gap-2">
+            <ThemeToggle darkHeader />
+            <Link to="/login" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-200 hover:text-white">
+              <ArrowLeft className="h-3.5 w-3.5" /> All Portals
+            </Link>
+          </div>
         </div>
 
         <div className="rounded-2xl border border-white/25 bg-white/95 p-7 shadow-2xl backdrop-blur-xl">
@@ -136,9 +141,9 @@ export function OfficeLogin({ onAuthSuccess }) {
               ))}
             </div>
             <div className="mt-3 text-center text-[11px] text-slate-500">
-              Showroom Owner?{' '}
+              Showroom Admin?{' '}
               <Link to="/owner/login" className="font-semibold text-emerald-700 underline">
-                Open Owner / Admin Portal →
+                Open Admin Portal →
               </Link>
             </div>
           </div>

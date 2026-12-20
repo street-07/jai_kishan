@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
 
 export function OldTractorsView({
@@ -124,6 +125,12 @@ export function OldTractorsView({
     .filter((i) => i.resaleStatus !== 'Sold')
     .reduce((s, i) => s + Number(i.costValue || 0), 0);
 
+  const oldPage = usePagination(combinedList, 10);
+
+  useEffect(() => {
+    oldPage.setPage(1);
+  }, [branchFilter, statusFilter, sourceFilter, searchText]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleSubmitAdd = async (e) => {
     e.preventDefault();
     const ok = await onAddPurchase?.(addForm);
@@ -173,21 +180,13 @@ export function OldTractorsView({
         subtitle="Direct Old Tractor Purchases + Customer Exchange Tractors dono ek saath stock me dikhte hain."
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {onBackToSales && (
-              <button
-                onClick={onBackToSales}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                <ArrowLeft className="h-4 w-4" /> Back to Sales
-              </button>
-            )}
             <Badge tone="amber">
               <Repeat className="h-3.5 w-3.5" /> In Stock: {totalInStock} Tractors ({formatINR(totalInStockValue)})
             </Badge>
             {canEdit && (
               <button
                 onClick={() => setShowAdd(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700"
               >
                 <Plus className="h-4 w-4" /> New Old Tractor Purchase
               </button>
@@ -197,35 +196,38 @@ export function OldTractorsView({
       />
 
       {/* Filter & Search Bar */}
-      <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {['ALL', 'In Stock', 'Under Repair', 'Sold'].map((st) => (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                statusFilter === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {st === 'ALL' ? 'All Status' : st}
-            </button>
-          ))}
-          <span className="mx-1 text-slate-300">|</span>
-          {[
-            { id: 'ALL', label: 'Combined (All)' },
-            { id: 'EXCHANGE', label: 'Exchange Only' },
-            { id: 'DIRECT', label: 'Direct Purchase Only' },
-          ].map((src) => (
-            <button
-              key={src.id}
-              onClick={() => setSourceFilter(src.id)}
-              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                sourceFilter === src.id ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {src.label}
-            </button>
-          ))}
+      <Card className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            {['ALL', 'In Stock', 'Under Repair', 'Sold'].map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  statusFilter === st ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-white'
+                }`}
+              >
+                {st === 'ALL' ? 'All Status' : st}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/50 p-1">
+            {[
+              { id: 'ALL', label: 'Combined (All)' },
+              { id: 'EXCHANGE', label: 'Exchange Only' },
+              { id: 'DIRECT', label: 'Direct Purchase' },
+            ].map((src) => (
+              <button
+                key={src.id}
+                onClick={() => setSourceFilter(src.id)}
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
+                  sourceFilter === src.id ? 'bg-amber-600 text-white shadow-xs' : 'text-amber-900/80 hover:bg-white'
+                }`}
+              >
+                {src.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="relative flex-1 min-w-[220px] max-w-xs">
@@ -255,14 +257,14 @@ export function OldTractorsView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
-              {combinedList.length === 0 ? (
+              {oldPage.paginatedItems.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="px-4 py-10 text-center text-slate-500">
                     No old tractors match this filter.
                   </td>
                 </tr>
               ) : (
-                combinedList.map((item) => (
+                oldPage.paginatedItems.map((item) => (
                   <tr key={item.uid} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
@@ -323,6 +325,7 @@ export function OldTractorsView({
                                   if (window.confirm(`Delete old tractor record ${item.id}?`)) onDeletePurchase?.(item.id);
                                 }}
                                 className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                                title="Delete Old Tractor Record"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -337,6 +340,13 @@ export function OldTractorsView({
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={oldPage.page}
+          totalPages={oldPage.totalPages}
+          totalItems={oldPage.totalItems}
+          pageSize={10}
+          onPageChange={oldPage.setPage}
+        />
       </Card>
 
       {/* Add Direct Old Tractor Purchase Modal */}

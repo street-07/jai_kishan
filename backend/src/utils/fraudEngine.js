@@ -40,13 +40,8 @@ export function checkExpenseFraud({ amount, hasPhoto, photoHash, existingExpense
     flags.push('Duplicate Receipt Photo!');
   }
 
-  let status = 'Approved';
-  if (flags.some((f) => f.includes('Duplicate') || f.includes('No Bill Photo'))) {
-    status = 'Flagged';
-  } else if (amt > 2000 || String(category || '').toLowerCase().includes('advance')) {
-    status = 'Pending Owner';
-  }
-  return { flags, status };
+  // Every expense added by anyone starts Pending until approved by Accountant
+  return { flags, status: 'Pending' };
 }
 
 export function checkManualBillFraud({ bookId, serialNo, billedAmount, minExpected, paymentMode, photoHash, existingBills }) {

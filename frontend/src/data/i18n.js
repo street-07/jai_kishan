@@ -1,9 +1,9 @@
-// Full Bilingual (Hindi & English) UI translations for Jai Kishan Trader
+// Full Bilingual (Hindi & English) UI translations for Jai Kishan Traders
 export const UI_TEXT = {
   hinglish: {
     appName: 'जय किसान ट्रेडर — मालिक कंसोल',
     officeAppName: 'जय किसान ट्रेडर — ऑफिस डेस्क',
-    appSubtitle: 'एंटी-फ्रॉड कंट्रोल सेंटर',
+    appSubtitle: 'शोरूम कंट्रोल सेंटर',
     allBranches: 'सभी 3 ऑफिस',
     offlineSim: 'ऑफलाइन मोड',
     onlineStatus: 'ऑनलाइन सिंक चालू',
@@ -11,8 +11,8 @@ export const UI_TEXT = {
     dailyFlash: 'शाम 7 बजे WhatsApp रिपोर्ट',
     resetDemo: 'डेटा रीसेट',
     roleLabel: 'भूमिका:',
-    hiddenRbac: 'छुपा हुआ (RBAC)',
-    noDeleteNote: 'सामान्य स्टाफ के लिए डिलीट बंद है — हर बदलाव ऑडिट लॉग में दर्ज होता है।',
+    hiddenRbac: '—',
+    noDeleteNote: 'हर बदलाव ऑडिट लॉग में टाइमस्टैम्प के साथ दर्ज होता है।',
     approve: 'मंज़ूर करें',
     reject: 'रद्द करें',
     pending: 'बाकी',
@@ -33,25 +33,25 @@ export const UI_TEXT = {
     },
     kpi: {
       cashToday: 'कुल नकद बैलेंस (3 ऑफिस)',
-      pendingApprovals: 'मालिक की मंज़ूरी बाकी',
+      pendingApprovals: 'बाकी मंज़ूरी',
       redFlags: 'पकड़े गए फ्रॉड अलर्ट',
       fiPending: 'बाकी फाइनेंस और कंपनी पैसा',
       mtdProfit: 'अनुमानित महीने का मुनाफा',
     },
   },
   english: {
-    appName: 'Jai Kishan Trader — Owner Console',
-    officeAppName: 'Jai Kishan Trader — Office Desk',
-    appSubtitle: 'Executive Anti-Fraud Control Center',
+    appName: 'Jai Kishan Traders — Admin Console',
+    officeAppName: 'Jai Kishan Traders — Office Desk',
+    appSubtitle: 'Showroom Command Center',
     allBranches: 'All 3 Branches',
     offlineSim: 'Simulate Offline Mode',
     onlineStatus: 'Online Sync Active',
     offlineStatus: 'Offline Queue Mode',
     dailyFlash: '7 PM WhatsApp Report',
     resetDemo: 'Reset Demo Data',
-    roleLabel: 'Switch Role:',
-    hiddenRbac: 'Hidden (RBAC)',
-    noDeleteNote: 'Deletion restricted — all changes recorded in immutable audit trail.',
+    roleLabel: 'Role:',
+    hiddenRbac: '—',
+    noDeleteNote: 'All changes recorded in the timestamped audit trail.',
     approve: 'Approve',
     reject: 'Reject',
     pending: 'Pending',
@@ -72,7 +72,7 @@ export const UI_TEXT = {
     },
     kpi: {
       cashToday: 'Total Cash Balance (3 Branches)',
-      pendingApprovals: 'Pending Owner Approvals',
+      pendingApprovals: 'Pending Approvals',
       redFlags: 'Open Fraud Red Flags',
       fiPending: 'Pending F&I & OEM Payouts',
       mtdProfit: 'Est. MTD Net Profit',
@@ -81,9 +81,9 @@ export const UI_TEXT = {
 };
 
 export const ROLES = [
-  { id: 'owner', label: 'Owner (Admin)', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300', desc: 'Full visibility, margins, OEM payouts & approvals' },
-  { id: 'manager', label: 'Showroom Manager', badge: 'bg-amber-100 text-amber-800 border-amber-300', desc: 'No purchase price/profit; request-only approvals' },
-  { id: 'accountant', label: 'Accountant', badge: 'bg-sky-100 text-sky-800 border-sky-300', desc: 'Reports to Owner directly; verifies bills & bank credits' },
-  { id: 'storekeeper', label: 'Branch Storekeeper', badge: 'bg-violet-100 text-violet-800 border-violet-300', desc: 'Stock receipt verification & branch billing' },
-  { id: 'mechanic', label: 'Workshop Mechanic', badge: 'bg-slate-200 text-slate-800 border-slate-300', desc: 'Job cards & mandatory old-part surrender' },
+  { id: 'owner', label: 'Owner (Admin)', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300', desc: 'Showroom Command Center' },
+  { id: 'manager', label: 'Showroom Manager', badge: 'bg-amber-100 text-amber-800 border-amber-300', desc: 'Tractor deals & branch operations' },
+  { id: 'accountant', label: 'Accountant', badge: 'bg-sky-100 text-sky-800 border-sky-300', desc: 'Billing, expenses, bank credits & fleet' },
+  { id: 'storekeeper', label: 'Branch Storekeeper', badge: 'bg-violet-100 text-violet-800 border-violet-300', desc: 'Branch inventory & billing' },
+  { id: 'parts_manager', label: 'Parts Manager', badge: 'bg-teal-100 text-teal-800 border-teal-300', desc: 'Parts stock, billing & workshop' },
 ];

@@ -6,6 +6,7 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  Edit3,
   FileCheck2,
   Filter,
   Lock,
@@ -15,10 +16,13 @@ import {
   Repeat,
   Search,
   ShieldCheck,
+  Tractor,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { Badge, Card, RbacHiddenPill, SectionHeader } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR, isInsuranceValid, validateBroker } from '../utils/fraudEngine';
 import { SHOWROOM_MISP_CODE } from '../data/constants';
 
@@ -46,12 +50,17 @@ export function SalesView({
   onReconcileBank,
   onOpenCustomer,
   onOpenOldTractors,
+  onEditComment,
+  onDeleteComment,
 }) {
   const isOwner = role === 'owner';
+  const canEditComments = role === 'owner' || role === 'manager';
   const canSeeMargin = role === 'owner';
   const canSeePayouts = role === 'owner' || role === 'accountant';
 
   const [showAdd, setShowAdd] = useState(false);
+  const [editCommentTarget, setEditCommentTarget] = useState(null);
+  const [editCommentText, setEditCommentText] = useState('');
   const [subTab, setSubTab] = useState('deals');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -175,6 +184,14 @@ export function SalesView({
     });
   }, [oldTractors, exchangeFilter, branchFilter, dateFrom, dateTo]);
 
+  const salesPage = usePagination(filteredSales, 10);
+  const reconPage = usePagination(filteredSales, 10);
+
+  useEffect(() => {
+    salesPage.setPage(1);
+    reconPage.setPage(1);
+  }, [branchFilter, appliedSearch, searchInput, dueFilter, exchangeFilter, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!form.customer || !form.chassisNo) return;
@@ -189,34 +206,49 @@ export function SalesView({
         title={t.nav.sales}
         subtitle={`Master Showroom Insurance Code: ${SHOWROOM_MISP_CODE} · Search, Unified Filters, Auto Exchange Deduction & Old Tractor Stock.`}
         action={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             {onOpenOldTractors && (
               <button
                 onClick={onOpenOldTractors}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
               >
                 <Repeat className="h-4 w-4 text-amber-700" />
-                Old Tractor Purchase ({exchangeInStockCount} Stock)
+                Old Tractor Stock ({exchangeInStockCount})
               </button>
             )}
-            <button
-              onClick={() => setSubTab(subTab === 'deals' ? 'recon' : 'deals')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Building2 className="h-4 w-4 text-sky-600" />
-              {subTab === 'deals' ? 'F&I & OEM Bank Reconciliation' : 'Back to Tractor Deals'}
-            </button>
             {(role === 'owner' || role === 'manager' || role === 'accountant') && (
               <button
                 onClick={() => setShowAdd(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
               >
                 <Plus className="h-4 w-4" /> New Tractor Deal
               </button>
             )}
-          </>
+          </div>
         }
       />
+
+      {/* Dedicated View Switcher */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
+        <button
+          type="button"
+          onClick={() => setSubTab('deals')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            subTab === 'deals' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Tractor className="h-3.5 w-3.5" /> Tractor Deals ({filteredSales.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('recon')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+            subTab === 'recon' ? 'bg-sky-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Building2 className="h-3.5 w-3.5" /> F&amp;I &amp; OEM Bank Reconciliation
+        </button>
+      </div>
 
       {subTab === 'deals' ? (
         <>
@@ -243,7 +275,7 @@ export function SalesView({
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
               >
                 <Search className="h-3.5 w-3.5" /> Search
               </button>
@@ -258,9 +290,9 @@ export function SalesView({
                     setDateFrom('');
                     setDateTo('');
                   }}
-                  className="text-xs font-semibold text-rose-600 hover:underline"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                 >
-                  Clear Filters
+                  Clear ({activeFilterCount})
                 </button>
               )}
               <button
@@ -282,10 +314,26 @@ export function SalesView({
 
               {/* Unified Filter Dropbox */}
               {filterOpen && (
-                <div className="absolute right-0 top-12 z-30 w-80 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl space-y-4">
+                <div className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-extrabold text-slate-900">Filter Tractor Deals</span>
-                    <button onClick={() => setFilterOpen(false)} className="text-xs font-bold text-slate-400 hover:text-slate-700">Done</button>
+                    <div className="flex items-center gap-3">
+                      {activeFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDueFilter('ALL');
+                            setExchangeFilter('ALL');
+                            setDateFrom('');
+                            setDateTo('');
+                          }}
+                          className="text-xs font-bold text-rose-600 hover:underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button onClick={() => setFilterOpen(false)} className="text-xs font-bold text-emerald-700 hover:underline">Done</button>
+                    </div>
                   </div>
 
                   {/* 1. Due Vehicles Filter */}
@@ -377,12 +425,12 @@ export function SalesView({
 
           {/* Sales Deals List */}
           <div className="grid grid-cols-1 gap-4">
-            {filteredSales.length === 0 ? (
+            {salesPage.paginatedItems.length === 0 ? (
               <Card className="p-10 text-center text-xs font-semibold text-slate-500">
                 No deals match your search / filter criteria.
               </Card>
             ) : (
-              filteredSales.map((s) => {
+              salesPage.paginatedItems.map((s) => {
                 const insOk = isInsuranceValid(s.insuranceCode);
                 const broker = brokers.find((b) => b.id === s.brokerId);
                 const brokerIssues = isOwner ? validateBroker(broker, brokers) : [];
@@ -455,7 +503,7 @@ export function SalesView({
                           {canSeeMargin ? (
                             <Badge tone="green">Gross Margin: {formatINR(s.salePrice - s.purchaseCost)}</Badge>
                           ) : (
-                            <RbacHiddenPill label="Margin Hidden" />
+                            <RbacHiddenPill />
                           )}
                         </div>
                       </div>
@@ -505,7 +553,7 @@ export function SalesView({
                             </div>
                           </div>
                         ) : (
-                          <div className="mt-2"><RbacHiddenPill label="Payouts Hidden" /></div>
+                          <div className="mt-2"><RbacHiddenPill /></div>
                         )}
                       </div>
 
@@ -561,21 +609,41 @@ export function SalesView({
                           Paid: <strong className="text-emerald-700">{formatINR(totalPaid)}</strong> ({(s.payments || []).length} inst.) · Due:{' '}
                           <strong className={balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatINR(balanceDue)}</strong>
                         </span>
-                        <button
-                          onClick={() => onOpenCustomer?.(s.id)}
-                          className="text-[11px] font-bold text-emerald-700 hover:underline"
-                        >
-                          Open / Fill Details →
-                        </button>
                       </div>
                     </div>
 
-                    {s.managerComment && (
-                      <div className="flex items-center gap-2 border-t border-slate-100 bg-sky-50/50 px-5 py-2 text-xs text-slate-700">
-                        <MessageSquareText className="h-3.5 w-3.5 shrink-0 text-sky-600" />
-                        <span><strong>Manager Note:</strong> {s.managerComment}</span>
-                      </div>
-                    )}
+                    {s.managerComment && (() => {
+                      const latestCmt = (s.comments && s.comments.length > 0) ? s.comments[s.comments.length - 1] : null;
+                      const cmtId = latestCmt ? latestCmt.id : 'legacy';
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-sky-50/50 px-5 py-2 text-xs text-slate-700">
+                          <div className="flex items-center gap-2">
+                            <MessageSquareText className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                            <span><strong>Manager Note:</strong> {s.managerComment}</span>
+                          </div>
+                          {canEditComments && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => { setEditCommentTarget({ saleId: s.id, commentId: cmtId }); setEditCommentText(s.managerComment); }}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+                                title="Edit Comment"
+                              >
+                                <Edit3 className="h-3 w-3" /> Edit
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (window.confirm('Delete this comment?')) onDeleteComment?.(s.id, cmtId);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
+                                title="Delete Comment"
+                              >
+                                <Trash2 className="h-3 w-3" /> Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {s.exchangeNote && (
                       <div className="border-t border-amber-200 bg-amber-50/70 px-5 py-2 text-xs font-medium text-amber-900">
                         🔄 Exchange Note: {s.exchangeNote}
@@ -586,6 +654,15 @@ export function SalesView({
               })
             )}
           </div>
+          <Card className="overflow-hidden">
+            <PaginationBar
+              page={salesPage.page}
+              totalPages={salesPage.totalPages}
+              totalItems={salesPage.totalItems}
+              pageSize={10}
+              onPageChange={salesPage.setPage}
+            />
+          </Card>
         </>
       ) : (
         <Card className="overflow-hidden">
@@ -596,15 +673,13 @@ export function SalesView({
                 Financer commission aur company schemes seedha Showroom Current A/C me credit hua ya nahi — ek click me match karein.
               </p>
             </div>
-            {(role === 'owner' || role === 'accountant') ? (
+            {(role === 'owner' || role === 'accountant') && (
               <button
                 onClick={onReconcileBank}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-800"
               >
                 <RefreshCcw className="h-3.5 w-3.5" /> Simulate Bank CSV Credit Match
               </button>
-            ) : (
-              <Badge tone="amber"><Lock className="h-3 w-3" /> Owner / Accountant Only</Badge>
             )}
           </div>
           <div className="overflow-x-auto">
@@ -621,7 +696,7 @@ export function SalesView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 tabular-nums">
-                {filteredSales.map((s) => {
+                {reconPage.paginatedItems.map((s) => {
                   const expF = Math.round((s.loanAmount * (s.expectedFinancePayoutPct || 0)) / 100);
                   const gap = (expF - (s.financePayoutReceived || 0)) + ((s.oemSchemeExpected || 0) - (s.oemSchemeReceived || 0));
                   return (
@@ -648,8 +723,43 @@ export function SalesView({
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={reconPage.page}
+            totalPages={reconPage.totalPages}
+            totalItems={reconPage.totalItems}
+            pageSize={10}
+            onPageChange={reconPage.setPage}
+          />
         </Card>
       )}
+
+      <Modal
+        open={!!editCommentTarget}
+        onClose={() => setEditCommentTarget(null)}
+        title={`Edit Comment — ${editCommentTarget?.saleId || ''}`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!editCommentTarget || !editCommentText.trim()) return;
+            const ok = await onEditComment?.(editCommentTarget.saleId, editCommentTarget.commentId, editCommentText.trim());
+            if (ok !== false) setEditCommentTarget(null);
+          }}
+          className="space-y-3"
+        >
+          <textarea
+            required
+            rows="3"
+            value={editCommentText}
+            onChange={(e) => setEditCommentText(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditCommentTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+            <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white">Save Comment</button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Add Tractor Sale Modal */}
       <Modal

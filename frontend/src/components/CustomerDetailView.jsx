@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Banknote,
   Briefcase,
+  CalendarClock,
   CheckCircle2,
   CreditCard,
   Edit3,
@@ -16,11 +17,13 @@ import {
   Repeat,
   ShieldCheck,
   Tractor,
+  Trash2,
   User,
   UserCheck,
 } from 'lucide-react';
 import { Badge, Card, RbacHiddenPill } from './UI';
 import { Modal } from './Modal';
+import { PaginationBar, usePagination } from './Pagination';
 import { formatINR, isInsuranceValid, validateBroker } from '../utils/fraudEngine';
 import { SHOWROOM_MISP_CODE } from '../data/constants';
 
@@ -37,11 +40,17 @@ const PAYMENT_MODES = [
 export function CustomerDetailView({
   sale,
   brokers,
+  installmentReminders = [],
   role,
   onBack,
   onSaveDetails,
   onAddComment,
+  onEditComment,
+  onDeleteComment,
   onAddPayment,
+  onAddInstallment,
+  onUpdateInstallment,
+  onDeleteInstallment,
   onAttemptGatePass,
   onFixInsuranceCode,
 }) {
@@ -57,6 +66,8 @@ export function CustomerDetailView({
   const [excForm, setExcForm] = useState({});
   const [commentText, setCommentText] = useState(sale?.managerComment || '');
   const [savingComment, setSavingComment] = useState(false);
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editingCommentVal, setEditingCommentVal] = useState('');
   const [payForm, setPayForm] = useState({
     date: new Date().toISOString().slice(0, 10),
     amount: '',
@@ -64,10 +75,20 @@ export function CustomerDetailView({
     referenceNo: '',
     note: '',
   });
+  const [nextInstModal, setNextInstModal] = useState(false);
+  const [editInstTarget, setEditInstTarget] = useState(null);
+  const [nextInstForm, setNextInstForm] = useState({
+    nextInstallmentDate: new Date().toISOString().slice(0, 10),
+    amountDue: '',
+    message: '',
+  });
+
+  const payments = sale?.payments || [];
+  const reversedComments = [...(sale?.comments || [])].reverse();
+  const paymentsPage = usePagination(payments, 10);
+  const commentsPage = usePagination(reversedComments, 10);
 
   if (!sale) return null;
-
-  const payments = sale.payments || [];
   const exchangeDeduction = sale.exchangeTractor ? Number(sale.exchangeDetails?.valuationAmount || 0) : 0;
   const netPayable = Math.max(0, Number(sale.salePrice || 0) - exchangeDeduction);
   const totalPaid = payments
@@ -196,7 +217,7 @@ export function CustomerDetailView({
 
   return (
     <div className="space-y-5">
-      {/* Top Breadcrumb + RBAC Banner */}
+      {/* Top Breadcrumb & Quick Section Jump */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           onClick={onBack}
@@ -205,15 +226,23 @@ export function CustomerDetailView({
           <ArrowLeft className="h-4 w-4" /> Back to Sales List
         </button>
 
-        {canEdit ? (
-          <Badge tone="green">
-            <Edit3 className="h-3.5 w-3.5" /> Edit & Fill Enabled ({role === 'owner' ? 'Admin / Owner' : 'Manager'})
-          </Badge>
-        ) : (
-          <Badge tone="amber">
-            <Lock className="h-3.5 w-3.5" /> Read-Only — Only Manager & Admin can edit details
-          </Badge>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
+          {[
+            { href: '#sec-profile', label: 'Profile & Agents' },
+            { href: '#sec-comments', label: 'Comments' },
+            { href: '#sec-payments', label: 'Payments' },
+            { href: '#sec-installment', label: 'Next Installment' },
+            { href: '#sec-exchange', label: 'Exchange & Insurance' },
+          ].map((sec) => (
+            <a
+              key={sec.href}
+              href={sec.href}
+              className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              {sec.label}
+            </a>
+          ))}
+        </div>
       </div>
 
       {/* Hero Summary Card */}
@@ -279,7 +308,7 @@ export function CustomerDetailView({
             <div className="rounded-xl bg-slate-800/80 p-3 border border-slate-700">
               <div className="text-[11px] text-slate-400">Gross Margin</div>
               <div className="mt-0.5 text-lg font-extrabold text-white">
-                {canSeeMargin ? formatINR(sale.salePrice - sale.purchaseCost) : <RbacHiddenPill label="Hidden" />}
+                {canSeeMargin ? formatINR(sale.salePrice - sale.purchaseCost) : <RbacHiddenPill />}
               </div>
             </div>
           </div>
@@ -291,7 +320,7 @@ export function CustomerDetailView({
       </Card>
 
       {/* Grid: Customer Profile | Salesman & Commission | Broker Details */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div id="sec-profile" className="grid grid-cols-1 gap-5 lg:grid-cols-3 scroll-mt-20">
         {/* 1. Customer Full Profile */}
         <Card className="p-5 flex flex-col justify-between">
           <div>
@@ -447,7 +476,7 @@ export function CustomerDetailView({
       </div>
 
       {/* Manager / Admin Multi-Comment History Box */}
-      <Card className="p-5 border-sky-200 bg-sky-50/30">
+      <Card id="sec-comments" className="p-5 border-sky-200 bg-sky-50/30 scroll-mt-20">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <MessageSquareText className="h-4 w-4 text-sky-600" />
@@ -461,21 +490,84 @@ export function CustomerDetailView({
         </div>
 
         {(sale.comments && sale.comments.length > 0) ? (
-          <div className="mb-3 max-h-52 space-y-2 overflow-y-auto pr-1">
-            {[...sale.comments].reverse().map((c) => (
+          <div className="mb-3 space-y-2">
+            {commentsPage.paginatedItems.map((c) => (
               <div key={c.id} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs shadow-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-800">{c.by || 'Manager'}</span>
-                  <span className="font-mono text-[10px] text-slate-400">{c.ts}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-slate-400">{c.ts}</span>
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => { setEditingCommentId(c.id); setEditingCommentVal(c.text); }}
+                          className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50"
+                          title="Edit Comment"
+                        >
+                          <Edit3 className="h-3 w-3 inline mr-0.5" />Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Delete this comment?')) onDeleteComment?.(sale.id, c.id);
+                          }}
+                          className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
+                          title="Delete Comment"
+                        >
+                          <Trash2 className="h-3 w-3 inline mr-0.5" />Delete
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <p className="mt-1 text-slate-700 leading-relaxed">{c.text}</p>
+                {editingCommentId === c.id ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const ok = await onEditComment?.(sale.id, c.id, editingCommentVal.trim());
+                      if (ok !== false) setEditingCommentId(null);
+                    }}
+                    className="mt-2 flex gap-2"
+                  >
+                    <input
+                      required
+                      value={editingCommentVal}
+                      onChange={(e) => setEditingCommentVal(e.target.value)}
+                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
+                    />
+                    <button type="submit" className="rounded-lg bg-emerald-700 px-3 py-1 text-[11px] font-bold text-white">Save</button>
+                    <button type="button" onClick={() => setEditingCommentId(null)} className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold">Cancel</button>
+                  </form>
+                ) : (
+                  <p className="mt-1 text-slate-700 leading-relaxed">{c.text}</p>
+                )}
               </div>
             ))}
+            <PaginationBar
+              page={commentsPage.page}
+              totalPages={commentsPage.totalPages}
+              totalItems={commentsPage.totalItems}
+              pageSize={10}
+              onPageChange={commentsPage.setPage}
+              className="rounded-xl border"
+            />
           </div>
         ) : sale.managerComment ? (
-          <p className="mb-3 rounded-lg bg-white p-3 text-xs text-slate-700 border border-slate-200">
-            {sale.managerComment}
-          </p>
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg bg-white p-3 text-xs text-slate-700 border border-slate-200">
+            <span>{sale.managerComment}</span>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Delete this comment?')) onDeleteComment?.(sale.id, 'legacy');
+                }}
+                className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
+              >
+                <Trash2 className="h-3 w-3 inline mr-0.5" />Delete
+              </button>
+            )}
+          </div>
         ) : (
           <p className="mb-3 text-xs text-slate-500">No comments saved yet.</p>
         )}
@@ -502,7 +594,7 @@ export function CustomerDetailView({
       </Card>
 
       {/* 4. Customer Installment Payments Ledger */}
-      <Card className="overflow-hidden">
+      <Card id="sec-payments" className="overflow-hidden scroll-mt-20">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -513,15 +605,13 @@ export function CustomerDetailView({
               Alag-alag date aur alag mode (Cash, UPI, NEFT, RTGS, Cheque, Finance Disbursal, Exchange Adjustment) ka complete record.
             </p>
           </div>
-          {canEdit ? (
+          {canEdit && (
             <button
               onClick={() => setEditModal('payment')}
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
             >
               <Plus className="h-4 w-4" /> Add Installment Payment
             </button>
-          ) : (
-            <Badge tone="amber"><Lock className="h-3 w-3" /> Manager / Admin Only</Badge>
           )}
         </div>
 
@@ -545,10 +635,10 @@ export function CustomerDetailView({
                   </td>
                 </tr>
               ) : (
-                payments.map((p, idx) => (
+                paymentsPage.paginatedItems.map((p, idx) => (
                   <tr key={p.id || idx} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
-                      <div className="font-mono font-bold text-slate-900">#{idx + 1} · {p.date}</div>
+                      <div className="font-mono font-bold text-slate-900">#{paymentsPage.startIndex + idx + 1} · {p.date}</div>
                     </td>
                     <td className="px-4 py-3">
                       <Badge
@@ -585,12 +675,191 @@ export function CustomerDetailView({
             </tfoot>
           </table>
         </div>
+        <PaginationBar
+          page={paymentsPage.page}
+          totalPages={paymentsPage.totalPages}
+          totalItems={paymentsPage.totalItems}
+          pageSize={10}
+          onPageChange={paymentsPage.setPage}
+        />
       </Card>
+
+      {/* 4B. Next Installment Date & Expiry Reminder (Owner & Manager) */}
+      {canEdit && (
+        <Card id="sec-installment" className="overflow-hidden border-amber-300/80 scroll-mt-20">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50/50 px-5 py-4">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <CalendarClock className="h-4 w-4 text-amber-600" />
+                Next Installment Schedule &amp; Expiry Reminder ({installmentReminders.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Next installment date aur reminder message yahan fill karein — date aane par automatically Installment Expiry me show hoga.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditInstTarget(null);
+                setNextInstForm({
+                  nextInstallmentDate: new Date().toISOString().slice(0, 10),
+                  amountDue: balanceDue > 0 ? balanceDue : 25000,
+                  message: '',
+                });
+                setNextInstModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700"
+            >
+              <Plus className="h-4 w-4" /> Set Next Installment
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {installmentReminders.length === 0 ? (
+              <div className="px-5 py-6 text-center text-xs text-slate-500">
+                Is customer ke liye koi next installment schedule abhi set nahi hai.
+              </div>
+            ) : (
+              installmentReminders.map((rem) => {
+                const todayStr = new Date().toISOString().slice(0, 10);
+                const isExpired = rem.status !== 'Cleared' && rem.nextInstallmentDate <= todayStr;
+                return (
+                  <div key={rem.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={rem.status === 'Cleared' ? 'green' : isExpired ? 'red' : 'blue'}>
+                          {rem.status === 'Cleared' ? 'Paid / Cleared' : isExpired ? 'EXPIRED / DUE TODAY' : 'Scheduled'}
+                        </Badge>
+                        <span className="font-mono text-xs font-bold text-slate-900">{rem.nextInstallmentDate}</span>
+                        {rem.amountDue > 0 && (
+                          <span className="text-xs font-extrabold text-rose-700 tabular-nums">{formatINR(rem.amountDue)}</span>
+                        )}
+                      </div>
+                      <p className="text-xs font-medium text-slate-700">📩 {rem.message}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {rem.status !== 'Cleared' && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateInstallment?.(rem.id, { status: 'Cleared' })}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                          title="Mark Installment Paid / Cleared"
+                        >
+                          <CheckCircle2 className="h-3 w-3" /> Mark Paid
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditInstTarget(rem);
+                          setNextInstForm({
+                            nextInstallmentDate: rem.nextInstallmentDate,
+                            amountDue: rem.amountDue || 0,
+                            message: rem.message || '',
+                          });
+                          setNextInstModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        title="Edit Installment Schedule"
+                      >
+                        <Edit3 className="h-3 w-3" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm('Delete this next installment schedule?')) onDeleteInstallment?.(rem.id);
+                        }}
+                        className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                        title="Delete Installment Schedule"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* Next Installment Modal */}
+      <Modal
+        open={nextInstModal}
+        onClose={() => setNextInstModal(false)}
+        title={editInstTarget ? `Edit Next Installment — ${sale.customer}` : `Set Next Installment — ${sale.customer}`}
+        subtitle={`${sale.model} (${sale.id}) · Saved date aane par Installment Expiry me automatically show hoga.`}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            let ok;
+            if (editInstTarget) {
+              ok = await onUpdateInstallment?.(editInstTarget.id, nextInstForm);
+            } else {
+              ok = await onAddInstallment?.({
+                saleId: sale.id,
+                customer: sale.customer,
+                phone: sale.phone || '',
+                tractorModel: sale.model,
+                vehicleNo: sale.vehicleNo || '',
+                branch: sale.branch,
+                nextInstallmentDate: nextInstForm.nextInstallmentDate,
+                amountDue: Number(nextInstForm.amountDue || 0),
+                message: nextInstForm.message,
+              });
+            }
+            if (ok !== false) setNextInstModal(false);
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="text-xs font-medium text-slate-700">
+              Next Installment Date *
+              <input
+                type="date"
+                required
+                value={nextInstForm.nextInstallmentDate}
+                onChange={(e) => setNextInstForm({ ...nextInstForm, nextInstallmentDate: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Expected Amount (₹)
+              <input
+                type="number"
+                min="0"
+                value={nextInstForm.amountDue}
+                onChange={(e) => setNextInstForm({ ...nextInstForm, amountDue: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+              />
+            </label>
+          </div>
+          <label className="block text-xs font-medium text-slate-700">
+            Reminder Message *
+            <textarea
+              required
+              rows="2"
+              value={nextInstForm.message}
+              onChange={(e) => setNextInstForm({ ...nextInstForm, message: e.target.value })}
+              placeholder="e.g. Next installment ₹50,000 collect karna hai aur customer ko call karna hai."
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setNextInstModal(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">
+              Cancel
+            </button>
+            <button type="submit" className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700">
+              {editInstTarget ? 'Save Changes' : 'Save Next Installment'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* 5. Exchange Tractor + Insurance + F&I Grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Exchange Tractor Full Details */}
-        <Card className={`lg:col-span-7 p-5 ${sale.exchangeTractor ? 'border-amber-300 bg-amber-50/30' : ''}`}>
+        <Card id="sec-exchange" className={`lg:col-span-7 p-5 scroll-mt-20 ${sale.exchangeTractor ? 'border-amber-300 bg-amber-50/30' : ''}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Repeat className="h-4 w-4 text-amber-600" />
@@ -698,7 +967,7 @@ export function CustomerDetailView({
                 </div>
               </div>
             ) : (
-              <div className="mt-2"><RbacHiddenPill label="Payouts Hidden (RBAC)" /></div>
+              <div className="mt-2"><RbacHiddenPill /></div>
             )}
           </Card>
         </div>

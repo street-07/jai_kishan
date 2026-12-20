@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { encryptFieldsPlugin } from '../utils/cryptoVault.js';
 
 const userSchema = new mongoose.Schema(
   {
@@ -7,7 +8,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true },
     role: {
       type: String,
-      enum: ['owner', 'manager', 'accountant', 'storekeeper', 'mechanic'],
+      enum: ['owner', 'manager', 'accountant', 'storekeeper', 'parts_manager', 'mechanic'],
       required: true,
     },
     branch: {
@@ -223,6 +224,10 @@ const manualBillSchema = new mongoose.Schema(
     paymentMode: String,
     photoHash: String,
     syncStatus: String,
+    approvalStatus: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' },
+    approvedBy: { type: String, default: '' },
+    approvedAt: { type: String, default: '' },
+    stockDeducted: { type: Boolean, default: false },
     flags: [String],
   },
   { timestamps: true }
@@ -239,7 +244,9 @@ const expenseSchema = new mongoose.Schema(
     mode: String,
     hasPhoto: Boolean,
     photoHash: String,
-    status: String,
+    status: { type: String, default: 'Pending' },
+    approvedBy: { type: String, default: '' },
+    approvedAt: { type: String, default: '' },
     flags: [String],
     note: String,
   },
@@ -400,6 +407,63 @@ const dailyCashSnapshotSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const otpResetSchema = new mongoose.Schema(
+  {
+    email: { type: String, required: true, lowercase: true, trim: true, index: true },
+    otpHash: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    verified: { type: Boolean, default: false },
+    attempts: { type: Number, default: 0 },
+  },
+  { timestamps: true }
+);
+
+const installmentReminderSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    saleId: { type: String, default: '' },
+    customer: { type: String, required: true },
+    phone: { type: String, default: '' },
+    tractorModel: { type: String, required: true },
+    vehicleNo: { type: String, default: '' },
+    branch: { type: String, default: 'HQ' },
+    nextInstallmentDate: { type: String, required: true }, // YYYY-MM-DD
+    amountDue: { type: Number, default: 0 },
+    message: { type: String, required: true },
+    status: { type: String, enum: ['Scheduled', 'Cleared'], default: 'Scheduled' },
+    createdBy: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+const dismissedAlertSchema = new mongoose.Schema(
+  {
+    alertKey: { type: String, unique: true, required: true },
+    dismissedBy: { type: String, default: '' },
+    dismissedAt: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+// AES-256-GCM field-level encryption at rest in MongoDB for sensitive PII & contact/KYC fields
+userSchema.plugin(encryptFieldsPlugin, ['phone']);
+brokerSchema.plugin(encryptFieldsPlugin, ['phone', 'pan', 'bankLast4']);
+saleSchema.plugin(encryptFieldsPlugin, [
+  'phone',
+  'customerAltPhone',
+  'customerAddress',
+  'customerAadhaarLast4',
+  'customerPan',
+  'salesman.phone',
+  'brokerDetails.phone',
+  'brokerDetails.pan',
+  'brokerDetails.bankLast4',
+]);
+scrapItemSchema.plugin(encryptFieldsPlugin, ['buyerPhone']);
+oldTractorPurchaseSchema.plugin(encryptFieldsPlugin, ['sellerPhone', 'buyerPhone']);
+inquirySchema.plugin(encryptFieldsPlugin, ['phone']);
+installmentReminderSchema.plugin(encryptFieldsPlugin, ['phone']);
+
 export const User = mongoose.model('User', userSchema);
 export const Branch = mongoose.model('Branch', branchSchema);
 export const Broker = mongoose.model('Broker', brokerSchema);
@@ -418,3 +482,6 @@ export const ChecklistItem = mongoose.model('ChecklistItem', checklistItemSchema
 export const OldTractorPurchase = mongoose.model('OldTractorPurchase', oldTractorPurchaseSchema);
 export const Inquiry = mongoose.model('Inquiry', inquirySchema);
 export const DailyCashSnapshot = mongoose.model('DailyCashSnapshot', dailyCashSnapshotSchema);
+export const OtpReset = mongoose.model('OtpReset', otpResetSchema);
+export const InstallmentReminder = mongoose.model('InstallmentReminder', installmentReminderSchema);
+export const DismissedAlert = mongoose.model('DismissedAlert', dismissedAlertSchema);
