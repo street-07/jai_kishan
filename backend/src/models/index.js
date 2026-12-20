@@ -1,0 +1,420 @@
+import mongoose from 'mongoose';
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: {
+      type: String,
+      enum: ['owner', 'manager', 'accountant', 'storekeeper', 'mechanic'],
+      required: true,
+    },
+    branch: {
+      type: String,
+      enum: ['ALL', 'HQ', 'B1', 'B2'],
+      default: 'HQ',
+    },
+    active: { type: Boolean, default: true },
+    phone: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+const branchSchema = new mongoose.Schema({
+  id: { type: String, unique: true, required: true },
+  name: String,
+  short: String,
+  imprestLimit: Number,
+  openingCash: Number,
+  closingCash: { type: Number, default: 0 },
+  lastOpeningSyncAt: { type: String, default: '' },
+  lastClosingSyncAt: { type: String, default: '' },
+  transferAddedTotal: { type: Number, default: 0 },
+  partsPaidDeducted: { type: Number, default: 0 },
+});
+
+const brokerSchema = new mongoose.Schema({
+  id: { type: String, unique: true, required: true },
+  name: String,
+  phone: String,
+  place: { type: String, default: '' },
+  pan: String,
+  bankLast4: String,
+  kycApproved: Boolean,
+  verifiedDeals: { type: Number, default: 0 },
+});
+
+const salePaymentSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    date: { type: String, required: true },
+    amount: { type: Number, required: true },
+    mode: {
+      type: String,
+      enum: ['Cash', 'UPI', 'NEFT', 'RTGS', 'Cheque', 'Finance Disbursal', 'Exchange Adjustment'],
+      required: true,
+    },
+    referenceNo: { type: String, default: '' },
+    receivedBy: { type: String, default: '' },
+    note: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const saleCommentSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    text: { type: String, required: true },
+    by: { type: String, default: '' },
+    role: { type: String, default: '' },
+    ts: { type: String, required: true },
+  },
+  { _id: false }
+);
+
+const saleSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    // Customer full profile
+    customer: String,
+    phone: String,
+    customerAltPhone: { type: String, default: '' },
+    customerFatherName: { type: String, default: '' },
+    customerVillage: { type: String, default: '' },
+    customerAddress: { type: String, default: '' },
+    customerAadhaarLast4: { type: String, default: '' },
+    customerPan: { type: String, default: '' },
+    vehicleNo: { type: String, default: '' }, // Optional Vehicle Reg No.
+    managerComment: { type: String, default: '' },
+    managerCommentBy: { type: String, default: '' },
+    managerCommentAt: { type: String, default: '' },
+    comments: { type: [saleCommentSchema], default: [] },
+    // Vehicle details
+    model: String,
+    chassisNo: String,
+    engineNo: String,
+    hourMeter: { type: Number, default: 3 },
+    accessories: String,
+    salePrice: Number,
+    purchaseCost: Number,
+    downPayment: Number,
+    downPaymentMode: String,
+    // Salesman details & commission
+    salesman: {
+      name: { type: String, default: '' },
+      empCode: { type: String, default: '' },
+      phone: { type: String, default: '' },
+      commissionAmount: { type: Number, default: 0 },
+      commissionStatus: { type: String, default: 'Pending' },
+      commissionPaidDate: { type: String, default: '' },
+    },
+    // Financer & OEM
+    financer: String,
+    loanAmount: Number,
+    expectedFinancePayoutPct: Number,
+    financePayoutReceived: { type: Number, default: 0 },
+    oemSchemeExpected: Number,
+    oemSchemeReceived: { type: Number, default: 0 },
+    // Insurance
+    insurer: String,
+    insurancePremium: Number,
+    insuranceCode: String,
+    insuranceVerified: Boolean,
+    // Broker details (complete info + KYC linkage)
+    brokerId: String,
+    brokerClaimAmount: { type: Number, default: 0 },
+    brokerCustomerConfirmed: Boolean,
+    brokerPayoutStatus: String,
+    brokerDetails: {
+      name: { type: String, default: '' },
+      phone: { type: String, default: '' },
+      place: { type: String, default: '' },
+      amount: { type: Number, default: 0 },
+      pan: { type: String, default: '' },
+      bankLast4: { type: String, default: '' },
+      paymentMode: { type: String, default: 'Bank NEFT' },
+      notes: { type: String, default: '' },
+    },
+    // Customer installment payments
+    payments: { type: [salePaymentSchema], default: [] },
+    // Delivery & Gate Pass
+    gatePassIssued: { type: Boolean, default: false },
+    // Structured Exchange Tractor details
+    exchangeTractor: { type: Boolean, default: false },
+    exchangeNote: String,
+    exchangeDetails: {
+      oldBrand: { type: String, default: '' },
+      oldModel: { type: String, default: '' },
+      oldYear: { type: String, default: '' },
+      oldRegNo: { type: String, default: '' },
+      oldChassisNo: { type: String, default: '' },
+      oldEngineNo: { type: String, default: '' },
+      oldCondition: { type: String, default: 'Good' },
+      valuationAmount: { type: Number, default: 0 },
+      resaleStatus: { type: String, default: 'In Stock' },
+      resalePrice: { type: Number, default: 0 },
+      buyerName: { type: String, default: '' },
+      notes: { type: String, default: '' },
+    },
+  },
+  { timestamps: true }
+);
+
+const partSchema = new mongoose.Schema({
+  sku: { type: String, unique: true, required: true },
+  name: String,
+  category: String,
+  purchaseCost: Number,
+  minSellingPrice: Number,
+  mrp: Number,
+  fastMoving: Boolean,
+  highValue: Boolean,
+  stock: { HQ: { type: Number, default: 0 }, B1: { type: Number, default: 0 }, B2: { type: Number, default: 0 } },
+  inTransit: { HQ: { type: Number, default: 0 }, B1: { type: Number, default: 0 }, B2: { type: Number, default: 0 } },
+});
+
+const transferSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    fromBranch: String,
+    toBranch: String,
+    sku: String,
+    partName: String,
+    qtyDispatched: Number,
+    qtyReceived: { type: Number, default: null },
+    unitPrice: { type: Number, default: 0 },
+    totalTransferPrice: { type: Number, default: 0 },
+    status: String,
+    requestedBy: String,
+    photoAttached: Boolean,
+    note: String,
+  },
+  { timestamps: true }
+);
+
+const billBookSchema = new mongoose.Schema({
+  id: { type: String, unique: true, required: true },
+  branch: String,
+  prefix: String,
+  start: Number,
+  end: Number,
+});
+
+const manualBillSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    bookId: String,
+    serialNo: Number,
+    branch: String,
+    date: String,
+    customer: String,
+    customerPlace: { type: String, default: '' },
+    vehicleNo: { type: String, default: '' },
+    sku: String,
+    qty: Number,
+    billedAmount: Number,
+    paidAmount: { type: Number, default: 0 },
+    paymentStatus: { type: String, enum: ['Paid', 'Half Paid', 'Unpaid'], default: 'Paid' },
+    minExpected: Number,
+    paymentMode: String,
+    photoHash: String,
+    syncStatus: String,
+    flags: [String],
+  },
+  { timestamps: true }
+);
+
+const expenseSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    category: String,
+    amount: Number,
+    requestedBy: String,
+    mode: String,
+    hasPhoto: Boolean,
+    photoHash: String,
+    status: String,
+    flags: [String],
+    note: String,
+  },
+  { timestamps: true }
+);
+
+const jobCardSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    tractorReg: String,
+    customer: String,
+    mechanic: String,
+    sku: String,
+    partName: String,
+    highValue: Boolean,
+    oldPartStatus: String,
+    oldPartPhoto: Boolean,
+    customerTakeBackSign: Boolean,
+    status: String,
+    estimatedBill: Number,
+  },
+  { timestamps: true }
+);
+
+const scrapItemSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    item: String,
+    mistryName: { type: String, default: '' },
+    customerName: { type: String, default: '' },
+    qty: Number,
+    weightKg: Number,
+    estValue: Number, // Available Price
+    status: String,   // Available | In Locked Cage | Sold
+    soldAmount: { type: Number, default: 0 }, // Earning Price
+    paymentMode: String,
+    buyerName: { type: String, default: '' },
+    buyerPhone: { type: String, default: '' },
+    buyerPlace: { type: String, default: '' },
+    notes: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+const oldTractorPurchaseSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    sellerName: { type: String, required: true },
+    sellerPhone: { type: String, default: '' },
+    sellerVillage: { type: String, default: '' },
+    brand: { type: String, required: true },
+    model: { type: String, required: true },
+    year: { type: String, default: '' },
+    regNo: { type: String, default: '' },
+    chassisNo: { type: String, default: '' },
+    engineNo: { type: String, default: '' },
+    condition: { type: String, default: 'Good' },
+    purchasePrice: { type: Number, required: true },
+    resaleStatus: { type: String, enum: ['In Stock', 'Under Repair', 'Sold'], default: 'In Stock' },
+    resalePrice: { type: Number, default: 0 },
+    buyerName: { type: String, default: '' },
+    buyerPhone: { type: String, default: '' },
+    notes: { type: String, default: '' },
+    recordedBy: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+const fuelLogSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    vehicle: String,
+    driver: String,
+    type: String,
+    prevReading: Number,
+    currReading: Number,
+    litres: Number,
+    amount: Number,
+    baseline: Number,
+    efficiency: Number,
+    photoHash: String,
+    sundayOrNight: Boolean,
+    flags: [String],
+  },
+  { timestamps: true }
+);
+
+const approvalSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    type: String,
+    branch: String,
+    requestedBy: String,
+    amount: Number,
+    detail: String,
+    status: String,
+    refId: String,
+    date: String,
+  },
+  { timestamps: true }
+);
+
+const auditLogSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    ts: String,
+    role: String,
+    branch: String,
+    module: String,
+    action: String,
+    severity: { type: String, enum: ['info', 'warning', 'critical'], default: 'info' },
+  },
+  { timestamps: true }
+);
+
+const checklistItemSchema = new mongoose.Schema({
+  id: { type: String, unique: true, required: true },
+  phase: String,
+  title: String,
+  done: { type: Boolean, default: false },
+});
+
+const inquirySchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    name: { type: String, required: true },
+    phone: { type: String, required: true },
+    place: { type: String, required: true },
+    model: { type: String, default: 'John Deere 5050D' },
+    message: { type: String, default: '' },
+    ts: String,
+    readBy: { type: [String], default: [] },
+  },
+  { timestamps: true }
+);
+
+const dailyCashSnapshotSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    openingCash: Number,
+    closingCash: { type: Number, default: 0 },
+    cashIn: { type: Number, default: 0 },
+    cashOut: { type: Number, default: 0 },
+    openingUpdatedAt: { type: String, default: '' },
+    closingUpdatedAt: { type: String, default: '' },
+    status: { type: String, default: 'Open' },
+  },
+  { timestamps: true }
+);
+
+export const User = mongoose.model('User', userSchema);
+export const Branch = mongoose.model('Branch', branchSchema);
+export const Broker = mongoose.model('Broker', brokerSchema);
+export const Sale = mongoose.model('Sale', saleSchema);
+export const Part = mongoose.model('Part', partSchema);
+export const Transfer = mongoose.model('Transfer', transferSchema);
+export const BillBook = mongoose.model('BillBook', billBookSchema);
+export const ManualBill = mongoose.model('ManualBill', manualBillSchema);
+export const Expense = mongoose.model('Expense', expenseSchema);
+export const JobCard = mongoose.model('JobCard', jobCardSchema);
+export const ScrapItem = mongoose.model('ScrapItem', scrapItemSchema);
+export const FuelLog = mongoose.model('FuelLog', fuelLogSchema);
+export const Approval = mongoose.model('Approval', approvalSchema);
+export const AuditLog = mongoose.model('AuditLog', auditLogSchema);
+export const ChecklistItem = mongoose.model('ChecklistItem', checklistItemSchema);
+export const OldTractorPurchase = mongoose.model('OldTractorPurchase', oldTractorPurchaseSchema);
+export const Inquiry = mongoose.model('Inquiry', inquirySchema);
+export const DailyCashSnapshot = mongoose.model('DailyCashSnapshot', dailyCashSnapshotSchema);

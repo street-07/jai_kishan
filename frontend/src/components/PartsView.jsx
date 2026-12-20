@@ -1,0 +1,518 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  CheckCircle2,
+  PackageCheck,
+  Plus,
+  Search,
+  Shuffle,
+  Trash2,
+} from 'lucide-react';
+import { Badge, Card, RbacHiddenPill, SectionHeader } from './UI';
+import { Modal } from './Modal';
+import { formatINR } from '../utils/fraudEngine';
+
+const BRANCH_NAMES = {
+  HQ: 'Main HQ (District Office)',
+  B1: 'Branch 1 (Tehsil North)',
+  B2: 'Branch 2 (Highway Mandi)',
+};
+
+export function PartsView({
+  t,
+  role,
+  parts,
+  transfers,
+  onDispatchTransfer,
+  onReceiveTransfer,
+  onAddPart,
+  onDeletePart,
+  onDeleteTransfer,
+}) {
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [showAddPart, setShowAddPart] = useState(false);
+  const [receiveTarget, setReceiveTarget] = useState(null);
+  const [receiveQty, setReceiveQty] = useState(0);
+  const [cycleAudit, setCycleAudit] = useState([]);
+  const [partSearch, setPartSearch] = useState('');
+  const [dispatchPartSearch, setDispatchPartSearch] = useState('');
+
+  const [tForm, setTForm] = useState({
+    fromBranch: 'HQ',
+    toBranch: 'B1',
+    sku: 'PRT-101',
+    qty: 2,
+    note: 'Branch requirement',
+  });
+  const [partForm, setPartForm] = useState({
+    sku: '',
+    name: '',
+    category: 'General',
+    purchaseCost: '',
+    minSellingPrice: '',
+    mrp: '',
+    stockHQ: 10,
+    stockB1: 2,
+    stockB2: 2,
+    highValue: false,
+  });
+
+  const isOwner = role === 'owner';
+  const canAddPart = role === 'owner' || role === 'accountant';
+
+  const filteredParts = useMemo(() => {
+    const q = partSearch.toLowerCase().trim();
+    if (!q) return parts;
+    return parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q));
+  }, [parts, partSearch]);
+
+  const dispatchFilteredParts = useMemo(() => {
+    const q = dispatchPartSearch.toLowerCase().trim();
+    if (!q) return parts;
+    return parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q));
+  }, [parts, dispatchPartSearch]);
+
+  const selectedDispatchPart = parts.find((p) => p.sku === tForm.sku);
+  const availableFromStock = selectedDispatchPart?.stock?.[tForm.fromBranch] ?? 0;
+
+  const handleCreateTransfer = async (e) => {
+    e.preventDefault();
+    const ok = await onDispatchTransfer(tForm);
+    if (ok !== false) {
+      setShowTransfer(false);
+      setDispatchPartSearch('');
+    }
+  };
+
+  const handleCreatePart = async (e) => {
+    e.preventDefault();
+    const ok = await onAddPart?.(partForm);
+    if (ok !== false) {
+      setShowAddPart(false);
+      setPartForm({
+        sku: '',
+        name: '',
+        category: 'General',
+        purchaseCost: '',
+        minSellingPrice: '',
+        mrp: '',
+        stockHQ: 10,
+        stockB1: 2,
+        stockB2: 2,
+        highValue: false,
+      });
+    }
+  };
+
+  const openReceive = (tr) => {
+    setReceiveTarget(tr);
+    setReceiveQty(tr.qtyDispatched);
+  };
+
+  const confirmReceive = (e) => {
+    e.preventDefault();
+    onReceiveTransfer(receiveTarget.id, Number(receiveQty));
+    setReceiveTarget(null);
+  };
+
+  const runSurpriseAudit = () => {
+    const fast = parts.filter((p) => p.fastMoving);
+    const shuffled = [...fast].sort(() => Math.random() - 0.5).slice(0, 4);
+    setCycleAudit(shuffled);
+  };
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title={t.nav.parts}
+        subtitle="4-Step Inter-Branch Transfer (From → To) + Spare Part Search + Part Entry (Admin & Accountant)."
+        action={
+          <>
+            {isOwner && (
+              <button
+                onClick={runSurpriseAudit}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Shuffle className="h-4 w-4 text-violet-600" /> Surprise Cycle-Count
+              </button>
+            )}
+            {canAddPart && (
+              <button
+                onClick={() => setShowAddPart(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-800"
+              >
+                <Plus className="h-4 w-4" /> Add Spare Part
+              </button>
+            )}
+            {(role === 'owner' || role === 'manager' || role === 'storekeeper') && (
+              <button
+                onClick={() => setShowTransfer(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                <ArrowRightLeft className="h-4 w-4" /> Dispatch Stock (From → To)
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {cycleAudit.length > 0 && (
+        <Card className="border-violet-200 bg-violet-50/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-violet-900">🎲 Surprise Physical Audit List (Generated)</h4>
+              <p className="text-xs text-violet-700">In {cycleAudit.length} fast-moving parts ki physical photo + count turant mangwayein.</p>
+            </div>
+            <button onClick={() => setCycleAudit([])} className="text-xs font-semibold text-violet-800 underline">Clear</button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {cycleAudit.map((p) => (
+              <Badge key={p.sku} tone="violet">
+                {p.sku}: {p.name} (HQ:{p.stock.HQ} | B1:{p.stock.B1} | B2:{p.stock.B2})
+              </Badge>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Search Bar for Spare Parts (Available on all dashboards) */}
+      <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            value={partSearch}
+            onChange={(e) => setPartSearch(e.target.value)}
+            placeholder="Search spare parts by SKU, Part Name or Category..."
+            className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-600"
+          />
+        </div>
+        <div className="text-xs font-semibold text-slate-500">
+          Showing <strong className="text-slate-900">{filteredParts.length}</strong> of {parts.length} spare parts
+        </div>
+      </Card>
+
+      {/* Multi-Branch Stock Matrix */}
+      <Card className="overflow-hidden">
+        <div className="border-b border-slate-200 px-5 py-3.5">
+          <h3 className="text-sm font-bold text-slate-900">Live Stock Across All 3 Offices</h3>
+          <p className="text-xs text-slate-500">Part Entry is restricted to Admin & Accountant. Delete option is Admin-only.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">SKU / Spare Part</th>
+                <th className="px-4 py-3 text-right">Purchase Cost</th>
+                <th className="px-4 py-3 text-right">Min Sell Price</th>
+                <th className="px-4 py-3 text-right">MRP</th>
+                <th className="px-4 py-3 text-center">Main HQ</th>
+                <th className="px-4 py-3 text-center">Branch 1</th>
+                <th className="px-4 py-3 text-center">Branch 2</th>
+                <th className="px-4 py-3 text-center">In-Transit</th>
+                {isOwner && <th className="px-4 py-3 text-right">Delete</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 tabular-nums">
+              {filteredParts.length === 0 ? (
+                <tr>
+                  <td colSpan={isOwner ? 9 : 8} className="px-4 py-8 text-center text-slate-500">
+                    No spare parts match "{partSearch}".
+                  </td>
+                </tr>
+              ) : (
+                filteredParts.map((p) => {
+                  const inTrans = (p.inTransit?.HQ || 0) + (p.inTransit?.B1 || 0) + (p.inTransit?.B2 || 0);
+                  return (
+                    <tr key={p.sku} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-slate-400">{p.sku}</span>
+                          <span className="font-bold text-slate-900">{p.name}</span>
+                          {p.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
+                        </div>
+                        <div className="text-[11px] text-slate-500">{p.category}</div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {isOwner ? (
+                          <span className="font-semibold text-slate-700">{formatINR(p.purchaseCost)}</span>
+                        ) : (
+                          <RbacHiddenPill />
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-amber-700">{formatINR(p.minSellingPrice)}</td>
+                      <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(p.mrp)}</td>
+                      <td className="px-4 py-3 text-center font-bold text-slate-800">{p.stock.HQ}</td>
+                      <td className={`px-4 py-3 text-center font-bold ${p.stock.B1 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B1}</td>
+                      <td className={`px-4 py-3 text-center font-bold ${p.stock.B2 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B2}</td>
+                      <td className="px-4 py-3 text-center">
+                        {inTrans > 0 ? <Badge tone="blue">{inTrans} moving</Badge> : <span className="text-slate-300">—</span>}
+                      </td>
+                      {isOwner && (
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => {
+                              if (window.confirm(`Delete spare part ${p.sku} (${p.name})?`)) {
+                                onDeletePart?.(p.sku);
+                              }
+                            }}
+                            className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                            title="Admin Delete Part"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Inter-Branch Transfers */}
+      <Card className="overflow-hidden">
+        <div className="border-b border-slate-200 px-5 py-3.5">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <ArrowRightLeft className="h-4 w-4 text-emerald-700" />
+            4-Step Inter-Branch Transfer (IBT) Log
+          </h3>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {transfers.map((tr) => (
+            <div key={tr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-slate-900">{tr.id}</span>
+                  <Badge tone="blue">From: {tr.fromBranch} → To: {tr.toBranch}</Badge>
+                  {tr.status === 'In-Transit' && <Badge tone="amber">In-Transit</Badge>}
+                  {tr.status === 'Verified' && <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Verified</Badge>}
+                  {isOwner && tr.status === 'Shortage Flagged' && <Badge tone="red"><AlertTriangle className="h-3 w-3" /> Shortage Flagged</Badge>}
+                </div>
+                <p className="mt-1 text-sm font-semibold text-slate-800">
+                  {tr.partName} <span className="text-slate-500 font-normal">({tr.sku})</span>
+                </p>
+                <p className="text-xs text-slate-500">
+                  Dispatched: <strong>{tr.qtyDispatched}</strong> · Received: <strong>{tr.qtyReceived ?? 'Pending'}</strong> · {tr.note}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {tr.status === 'In-Transit' && (
+                  <button
+                    onClick={() => openReceive(tr)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
+                  </button>
+                )}
+                {isOwner && (
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`Delete stock transfer ${tr.id}?`)) {
+                        onDeleteTransfer?.(tr.id);
+                      }
+                    }}
+                    className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                    title="Admin Delete Transfer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Add Spare Part Modal (Admin & Accountant Only) */}
+      <Modal
+        open={showAddPart}
+        onClose={() => setShowAddPart(false)}
+        title="Add New Spare Part (Admin & Accountant)"
+        subtitle="Add new part SKU with 3-branch opening stock, min selling price & MRP."
+      >
+        <form onSubmit={handleCreatePart} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="text-xs font-medium text-slate-700">
+            Part SKU (Optional — auto-generates)
+            <input value={partForm.sku} onChange={(e) => setPartForm({ ...partForm, sku: e.target.value.toUpperCase() })} placeholder="PRT-109" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Category
+            <select value={partForm.category} onChange={(e) => setPartForm({ ...partForm, category: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
+              <option>General</option>
+              <option>Transmission</option>
+              <option>Electrical</option>
+              <option>Lubricants</option>
+              <option>Fuel System</option>
+              <option>Hydraulics</option>
+              <option>Filters</option>
+              <option>Implements</option>
+            </select>
+          </label>
+          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+            Spare Part Name *
+            <input required value={partForm.name} onChange={(e) => setPartForm({ ...partForm, name: e.target.value })} placeholder="e.g. Hydraulic Oil Filter OEM" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Purchase Cost (₹)
+            <input type="number" min="0" value={partForm.purchaseCost} onChange={(e) => setPartForm({ ...partForm, purchaseCost: e.target.value })} placeholder="e.g. 600" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Min Selling Price (₹) *
+            <input type="number" min="1" required value={partForm.minSellingPrice} onChange={(e) => setPartForm({ ...partForm, minSellingPrice: e.target.value })} placeholder="e.g. 800" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            MRP (₹) *
+            <input type="number" min="1" required value={partForm.mrp} onChange={(e) => setPartForm({ ...partForm, mrp: e.target.value })} placeholder="e.g. 920" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Main HQ Opening Stock
+            <input type="number" min="0" value={partForm.stockHQ} onChange={(e) => setPartForm({ ...partForm, stockHQ: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Branch 1 Stock
+            <input type="number" min="0" value={partForm.stockB1} onChange={(e) => setPartForm({ ...partForm, stockB1: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Branch 2 Stock
+            <input type="number" min="0" value={partForm.stockB2} onChange={(e) => setPartForm({ ...partForm, stockB2: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="sm:col-span-2 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+            <input type="checkbox" checked={partForm.highValue} onChange={(e) => setPartForm({ ...partForm, highValue: e.target.checked })} />
+            High-Value Part (Requires Old-Part Surrender in Workshop)
+          </label>
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setShowAddPart(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+            <button type="submit" className="rounded-lg bg-sky-700 px-4 py-2 text-xs font-bold text-white">Save Spare Part</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Dispatch Modal with FROM, TO & Searchable Spare Part Picker */}
+      <Modal
+        open={showTransfer}
+        onClose={() => setShowTransfer(false)}
+        title="Dispatch Spare Parts (From → To)"
+        subtitle="Select From Office, To Office, and search spare part by SKU or Name."
+      >
+        <form onSubmit={handleCreateTransfer} className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-medium text-slate-700">
+              From Branch (Sender) *
+              <select
+                value={tForm.fromBranch}
+                onChange={(e) => {
+                  const newFrom = e.target.value;
+                  const newTo = tForm.toBranch === newFrom ? (newFrom === 'HQ' ? 'B1' : 'HQ') : tForm.toBranch;
+                  setTForm({ ...tForm, fromBranch: newFrom, toBranch: newTo });
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="HQ">Main HQ</option>
+                <option value="B1">Branch 1 (Tehsil North)</option>
+                <option value="B2">Branch 2 (Highway Mandi)</option>
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-slate-700">
+              To Branch (Receiver) *
+              <select
+                value={tForm.toBranch}
+                onChange={(e) => setTForm({ ...tForm, toBranch: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+              >
+                <option value="HQ" disabled={tForm.fromBranch === 'HQ'}>Main HQ</option>
+                <option value="B1" disabled={tForm.fromBranch === 'B1'}>Branch 1 (Tehsil North)</option>
+                <option value="B2" disabled={tForm.fromBranch === 'B2'}>Branch 2 (Highway Mandi)</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+              <span>Search & Select Spare Part *</span>
+              <span className="text-emerald-700">{tForm.fromBranch} Stock: {availableFromStock} pcs</span>
+            </div>
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={dispatchPartSearch}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDispatchPartSearch(val);
+                  const matches = parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(val.toLowerCase().trim()));
+                  if (matches.length > 0 && !matches.some((m) => m.sku === tForm.sku)) {
+                    setTForm((prev) => ({ ...prev, sku: matches[0].sku }));
+                  }
+                }}
+                placeholder="Type part name or SKU to filter..."
+                className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-600"
+              />
+            </div>
+            <select
+              value={tForm.sku}
+              onChange={(e) => setTForm({ ...tForm, sku: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+            >
+              {dispatchFilteredParts.length === 0 ? (
+                <option value="">No matching parts</option>
+              ) : (
+                dispatchFilteredParts.map((p) => (
+                  <option key={p.sku} value={p.sku}>
+                    [{p.sku}] {p.name} — {tForm.fromBranch}: {p.stock?.[tForm.fromBranch] ?? 0} pcs
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <label className="block text-xs font-medium text-slate-700">
+            Quantity to Dispatch (Max {availableFromStock})
+            <input type="number" min="1" max={Math.max(1, availableFromStock)} value={tForm.qty} onChange={(e) => setTForm({ ...tForm, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" />
+          </label>
+          <label className="block text-xs font-medium text-slate-700">
+            Note / Job Card Ref
+            <input value={tForm.note} onChange={(e) => setTForm({ ...tForm, note: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setShowTransfer(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+            <button type="submit" disabled={availableFromStock < 1} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
+              Dispatch ({tForm.fromBranch} → {tForm.toBranch})
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Verify Receipt Modal (Clearly displays From -> To) */}
+      <Modal
+        open={!!receiveTarget}
+        onClose={() => setReceiveTarget(null)}
+        title={`Verify Arrival — ${receiveTarget?.id}`}
+        subtitle={receiveTarget ? `Transfer Route: ${BRANCH_NAMES[receiveTarget.fromBranch] || receiveTarget.fromBranch} → ${BRANCH_NAMES[receiveTarget.toBranch] || receiveTarget.toBranch}` : ''}
+      >
+        {receiveTarget && (
+          <form onSubmit={confirmReceive} className="space-y-3">
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-1.5 text-xs text-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-sky-900">From: {BRANCH_NAMES[receiveTarget.fromBranch] || receiveTarget.fromBranch}</span>
+                <span className="font-bold text-emerald-800">To: {BRANCH_NAMES[receiveTarget.toBranch] || receiveTarget.toBranch}</span>
+              </div>
+              <div className="border-t border-sky-200/70 pt-1.5">
+                <strong>{receiveTarget.partName}</strong> ({receiveTarget.sku}) · Dispatched: <strong>{receiveTarget.qtyDispatched} pcs</strong>
+              </div>
+            </div>
+            <label className="block text-xs font-medium text-slate-700">
+              Actual Physical Count Received at {receiveTarget.toBranch}
+              <input type="number" min="0" max={receiveTarget.qtyDispatched} value={receiveQty} onChange={(e) => setReceiveQty(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setReceiveTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Confirm Verification</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}

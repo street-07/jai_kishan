@@ -1,0 +1,674 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Banknote,
+  Building2,
+  Camera,
+  Clock,
+  CloudOff,
+  Download,
+  Filter,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import { Badge, Card, SectionHeader } from './UI';
+import { Modal } from './Modal';
+import { computeFileHash, formatINR } from '../utils/fraudEngine';
+
+export function BillsView({
+  t,
+  role,
+  branchFilter,
+  branches = [],
+  expenses = [],
+  billBooks,
+  manualBills,
+  parts,
+  offlineMode,
+  onAddManualBill,
+  onSyncOffline,
+  onPayBillDue,
+  onDeleteBill,
+  onCashRollover,
+}) {
+  const isOwner = role === 'owner';
+  const canSeeTransferLedger = ['owner', 'accountant', 'manager'].includes(role);
+  const canEditBills = ['owner', 'accountant', 'manager', 'storekeeper'].includes(role);
+
+  // Local office tab inside Billing page so Admin/Accountant/Manager can switch each office's billing cleanly
+  const [officeTab, setOfficeTab] = useState(branchFilter === 'ALL' ? 'ALL' : branchFilter);
+  const [payFilter, setPayFilter] = useState('ALL'); // ALL | Paid | Half Paid | Unpaid | DUE
+  const [billPartSearch, setBillPartSearch] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
+  const [payTarget, setPayTarget] = useState(null);
+  const [payInput, setPayInput] = useState(0);
+  const [payModeInput, setPayModeInput] = useState('UPI');
+  const [photoName, setPhotoName] = useState('');
+
+  const [form, setForm] = useState({
+    bookId: 'HQ-BK01',
+    serialNo: 1006,
+    customer: '',
+    customerPlace: '',
+    vehicleNo: '',
+    sku: 'PRT-106',
+    qty: 1,
+    billedAmount: 1500,
+    paidAmount: 1500,
+    paymentMode: 'Cash',
+    photoHash: '',
+  });
+
+  useEffect(() => {
+    if (branchFilter !== 'ALL') setOfficeTab(branchFilter);
+  }, [branchFilter]);
+
+  const activeBranch = officeTab;
+  const selectedBook = billBooks.find((b) => b.id === form.bookId);
+  const formBranch = selectedBook?.branch || 'HQ';
+  const selectedPart = parts.find((p) => p.sku === form.sku);
+  const minExpected = selectedPart ? selectedPart.minSellingPrice * Number(form.qty || 1) : 0;
+  const branchAvailStock = selectedPart?.stock?.[formBranch] ?? 0;
+
+  const offlineCount = manualBills.filter((b) => b.syncStatus === 'Offline Queue').length;
+  const visibleBooks = billBooks.filter((bk) => activeBranch === 'ALL' || bk.branch === activeBranch);
+
+  const branchScopedBills = manualBills.filter((b) => activeBranch === 'ALL' || b.branch === activeBranch);
+  const visibleBills = branchScopedBills.filter((b) => {
+    const status = b.paymentStatus || (Number(b.paidAmount ?? b.billedAmount) <= 0 ? 'Unpaid' : Number(b.paidAmount ?? b.billedAmount) < b.billedAmount ? 'Half Paid' : 'Paid');
+    if (payFilter === 'ALL') return true;
+    if (payFilter === 'DUE') return status === 'Unpaid' || status === 'Half Paid';
+    return status === payFilter;
+  });
+
+  // Opening & Closing cash calculation for selected office(s) — Admin sees Opening & Closing clearly
+  const selectedBranchesList = branches.filter((b) => activeBranch === 'ALL' || b.id === activeBranch);
+  const openingAmount = selectedBranchesList.reduce((sum, b) => sum + Number(b.openingCash || 0), 0);
+  const cashCollectedFromBills = branchScopedBills
+    .filter((b) => b.paymentMode === 'Cash')
+    .reduce((sum, b) => sum + Number(b.paidAmount ?? b.billedAmount ?? 0), 0);
+  const digitalCollectedFromBills = branchScopedBills
+    .filter((b) => b.paymentMode !== 'Cash' && b.paymentMode !== 'Free/Goodwill')
+    .reduce((sum, b) => sum + Number(b.paidAmount ?? b.billedAmount ?? 0), 0);
+  const approvedCashExpenses = expenses
+    .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved')
+    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const closingAmount = Math.max(0, openingAmount + cashCollectedFromBills - approvedCashExpenses);
+  const totalDueReceivable = branchScopedBills.reduce(
+    (sum, b) => sum + Math.max(0, Number(b.billedAmount || 0) - Number(b.paidAmount ?? b.billedAmount ?? 0)),
+    0
+  );
+
+  const handlePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoName(file.name);
+    const hash = await computeFileHash(file);
+    setForm((prev) => ({ ...prev, photoHash: hash }));
+  };
+
+  const handleOpenAdd = () => {
+    const defaultBook = activeBranch !== 'ALL' ? billBooks.find((b) => b.branch === activeBranch) || billBooks[0] : billBooks[0];
+    if (defaultBook) {
+      const used = manualBills.filter((b) => b.bookId === defaultBook.id).map((b) => b.serialNo);
+      const nextSerial = used.length > 0 ? Math.max(...used) + 1 : defaultBook.start;
+      setForm((prev) => ({ ...prev, bookId: defaultBook.id, serialNo: nextSerial }));
+    }
+    setShowAdd(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const ok = await onAddManualBill({
+      ...form,
+      branch: formBranch,
+      minExpected,
+      photoHash: form.photoHash || `mock_${form.bookId}_${form.serialNo}`,
+    });
+    if (ok !== false) {
+      setShowAdd(false);
+      setPhotoName('');
+      setForm((prev) => ({
+        ...prev,
+        serialNo: Number(prev.serialNo) + 1,
+        customer: '',
+        customerPlace: '',
+        vehicleNo: '',
+        photoHash: '',
+      }));
+    }
+  };
+
+  const exportTallyCsv = () => {
+    const headers = ['BillBook,SerialNo,Branch,Date,Customer,Place,VehicleNo,SKU,Qty,BilledAmount,PaidAmount,PaymentStatus,MinExpected,PaymentMode,Flags'];
+    const rows = visibleBills.map((b) => {
+      const paid = b.paidAmount ?? b.billedAmount;
+      const st = b.paymentStatus || 'Paid';
+      return [b.bookId, b.serialNo, b.branch, b.date, `"${b.customer}"`, `"${b.customerPlace || ''}"`, `"${b.vehicleNo || ''}"`, b.sku, b.qty, b.billedAmount, paid, st, b.minExpected, b.paymentMode, `"${isOwner ? (b.flags || []).join(' | ') : ''}"`].join(',');
+    });
+    const blob = new Blob([[...headers, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TractorOps_Bills_${activeBranch}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleConfirmPayDue = async (e) => {
+    e.preventDefault();
+    if (!payTarget) return;
+    await onPayBillDue?.(payTarget.id, Number(payInput), payModeInput);
+    setPayTarget(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title={t.nav.bills}
+        subtitle="Har office ka alag billing ledger + auto stock update + unpaid/half-paid filter (Admin & Accountant only)."
+        action={
+          <>
+            {offlineCount > 0 && (
+              <button
+                onClick={onSyncOffline}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Sync {offlineCount} Offline Bills
+              </button>
+            )}
+            <button
+              onClick={exportTallyCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4 text-sky-600" /> Export Tally CSV
+            </button>
+            {canEditBills && (
+              <button
+                onClick={handleOpenAdd}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                <Plus className="h-4 w-4" /> Capture Paper Bill
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {/* Per-Office Billing Selector Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 px-2 text-xs font-bold text-slate-500">
+            <Building2 className="h-3.5 w-3.5" /> Office Billing:
+          </span>
+          {[
+            { id: 'ALL', label: 'All 3 Offices' },
+            ...branches.map((b) => ({ id: b.id, label: b.short })),
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setOfficeTab(tab.id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                activeBranch === tab.id
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Unpaid / Half Paid Filter Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 px-2 text-xs font-bold text-slate-500">
+            <Filter className="h-3.5 w-3.5" /> Payment Filter:
+          </span>
+          {[
+            { id: 'ALL', label: 'All' },
+            { id: 'DUE', label: 'Unpaid + Half Paid' },
+            { id: 'Unpaid', label: 'Unpaid' },
+            { id: 'Half Paid', label: 'Half Paid' },
+            { id: 'Paid', label: 'Paid' },
+          ].map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setPayFilter(f.id)}
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                payFilter === f.id
+                  ? f.id === 'Unpaid' || f.id === 'DUE'
+                    ? 'bg-rose-600 text-white'
+                    : f.id === 'Half Paid'
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-emerald-700 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Admin-Only Opening & Closing Amount Strip (8:00 AM Opening / 8:00 PM Closing Auto-Schedule) */}
+      {isOwner && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 tabular-nums">
+            <Card className="p-3.5 border-slate-200">
+              <div className="text-[11px] font-semibold text-slate-500">Opening Cash (8 AM)</div>
+              <div className="mt-1 text-lg font-extrabold text-slate-900">{formatINR(openingAmount)}</div>
+              <div className="mt-0.5 text-[10px] text-slate-400">
+                {selectedBranchesList[0]?.lastOpeningSyncAt || 'Auto 8:00 AM'}
+              </div>
+            </Card>
+            <Card className="p-3.5 border-emerald-200 bg-emerald-50/40">
+              <div className="text-[11px] font-semibold text-emerald-700">+ Cash Billed (Paid)</div>
+              <div className="mt-1 text-lg font-extrabold text-emerald-800">{formatINR(cashCollectedFromBills)}</div>
+              <div className="text-[10px] text-emerald-700">UPI/Bank: {formatINR(digitalCollectedFromBills)}</div>
+            </Card>
+            <Card className="p-3.5 border-amber-200 bg-amber-50/40">
+              <div className="text-[11px] font-semibold text-amber-800">− Approved Cash Expenses</div>
+              <div className="mt-1 text-lg font-extrabold text-amber-900">{formatINR(approvedCashExpenses)}</div>
+            </Card>
+            <Card className="p-3.5 border-slate-900 bg-slate-900 text-white">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-300">
+                <span>Closing Balance (8 PM)</span>
+                <Banknote className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-lg font-extrabold text-white">{formatINR(closingAmount)}</div>
+              <div className="mt-0.5 text-[10px] text-slate-400">
+                {selectedBranchesList[0]?.lastClosingSyncAt || 'Auto 8:00 PM'}
+              </div>
+            </Card>
+            <Card className="p-3.5 border-rose-200 bg-rose-50/40">
+              <div className="text-[11px] font-semibold text-rose-700">Unpaid / Half-Pay Due</div>
+              <div className="mt-1 text-lg font-extrabold text-rose-700">{formatINR(totalDueReceivable)}</div>
+            </Card>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+              <Clock className="h-3.5 w-3.5 text-emerald-600" />
+              Auto Cash Schedule: <strong>8:00 PM Night Closing</strong> locks closing cash · <strong>8:00 AM Morning Opening</strong> rolls it forward.
+            </span>
+            {onCashRollover && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onCashRollover('closing_8pm')}
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Sync 8 PM Closing Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCashRollover('opening_8am')}
+                  className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                >
+                  Roll 8 AM Opening Now
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Office Spare-Parts Transfer Balance Ledger (Visible to Admin, Accountant & Manager) */}
+      {canSeeTransferLedger && (
+        <Card className="overflow-hidden border-sky-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 bg-gradient-to-r from-sky-50 to-emerald-50/40 px-5 py-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <ArrowRightLeft className="h-4 w-4 text-sky-700" />
+                Office Spare-Parts Transfer Balance (Transfer Value + / Paid Sale −)
+              </h3>
+              <p className="text-[11px] text-slate-600">
+                Jab kisi office me spare part transfer hota hai to uska price add hota hai; jab part sell &amp; paid hota hai to amount automatically deduct hota hai.
+              </p>
+            </div>
+            <Badge tone="blue">Visible to Admin, Accountant &amp; Manager</Badge>
+          </div>
+          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3 tabular-nums">
+            {selectedBranchesList.map((b) => {
+              const added = Number(b.transferAddedTotal || 0);
+              const deducted = Number(b.partsPaidDeducted || 0);
+              const remaining = Math.max(0, added - deducted);
+              return (
+                <div key={b.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-900">{b.name}</span>
+                    <Badge tone="slate">{b.id}</Badge>
+                  </div>
+                  <div className="mt-2.5 space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">+ Transferred Parts Price:</span>
+                      <span className="font-bold text-sky-700">{formatINR(added)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">− Paid Parts Sales Deducted:</span>
+                      <span className="font-bold text-emerald-700">{formatINR(deducted)}</span>
+                    </div>
+                    <div className="flex justify-between border-t border-slate-100 pt-1.5 text-sm font-extrabold">
+                      <span className="text-slate-700">Net Transfer Balance:</span>
+                      <span className={remaining > 0 ? 'text-amber-700' : 'text-emerald-700'}>{formatINR(remaining)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {offlineMode && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+          <CloudOff className="h-4 w-4 text-amber-700" />
+          Offline Mode Active! New captured bills will save locally in queue (no internet needed) and run fraud checks upon Sync.
+        </div>
+      )}
+
+      {/* Pre-Numbered Bill Book Serial Grids */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {visibleBooks.map((book) => {
+          const bookBills = manualBills.filter((b) => b.bookId === book.id);
+          const loggedNums = bookBills.map((b) => b.serialNo);
+          const maxUsed = loggedNums.length > 0 ? Math.max(...loggedNums) : book.start - 1;
+          const serials = [];
+          for (let n = book.start; n <= book.end; n++) serials.push(n);
+
+          return (
+            <Card key={book.id} className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Bill Book: {book.id}</h3>
+                  <p className="text-xs text-slate-500">#{book.prefix}-{book.start} to #{book.prefix}-{book.end}</p>
+                </div>
+                <Badge tone="slate">{book.branch}</Badge>
+              </div>
+              <div className="mt-3 grid grid-cols-5 gap-1.5">
+                {serials.map((num) => {
+                  const bill = bookBills.find((b) => b.serialNo === num);
+                  const isSkipped = !bill && num < maxUsed;
+                  let cls = 'bg-slate-100 text-slate-400 border-slate-200';
+                  let label = 'Unused';
+                  if (isOwner && isSkipped) {
+                    cls = 'bg-rose-600 text-white border-rose-700 animate-pulse';
+                    label = 'SKIPPED / MISSING!';
+                  } else if (bill && bill.syncStatus === 'Offline Queue') {
+                    cls = 'bg-sky-100 text-sky-800 border-sky-300';
+                    label = 'Queued Offline';
+                  } else if (isOwner && bill && bill.flags.length > 0) {
+                    cls = 'bg-amber-100 text-amber-900 border-amber-400';
+                    label = bill.flags.join(', ');
+                  } else if (bill) {
+                    cls = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                    label = `Logged: ${formatINR(bill.billedAmount)}`;
+                  }
+                  return (
+                    <div
+                      key={num}
+                      title={`#${book.prefix}-${num}: ${label}`}
+                      className={`rounded-md border px-1.5 py-2 text-center font-mono text-[11px] font-bold ${cls}`}
+                    >
+                      {num}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Logged Bills Table */}
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <h3 className="text-sm font-bold text-slate-900">
+            Office Billing Ledger ({visibleBills.length} bills · Filter: {payFilter})
+          </h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Book / Serial</th>
+                <th className="px-4 py-3">Customer / Place / Vehicle</th>
+                <th className="px-4 py-3">Part / Qty</th>
+                <th className="px-4 py-3 text-right">Total / Paid</th>
+                <th className="px-4 py-3">Pay Status</th>
+                {isOwner && <th className="px-4 py-3">Anti-Fraud</th>}
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 tabular-nums">
+              {visibleBills.length === 0 ? (
+                <tr>
+                  <td colSpan={isOwner ? 7 : 6} className="px-4 py-8 text-center text-slate-500">
+                    No bills match filter "{payFilter}" in {activeBranch}.
+                  </td>
+                </tr>
+              ) : (
+                visibleBills.map((b) => {
+                  const paidAmt = Number(b.paidAmount ?? b.billedAmount ?? 0);
+                  const dueAmt = Math.max(0, Number(b.billedAmount || 0) - paidAmt);
+                  const pStatus = b.paymentStatus || (paidAmt <= 0 ? 'Unpaid' : paidAmt < b.billedAmount ? 'Half Paid' : 'Paid');
+                  return (
+                    <tr key={b.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 font-mono font-bold text-slate-900">{b.bookId} #{b.serialNo}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-800">{b.customer}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {b.branch} · {b.date} · {b.paymentMode}
+                          {b.customerPlace ? ` · ${b.customerPlace}` : ''}
+                        </div>
+                        {b.vehicleNo && (
+                          <div className="mt-0.5 font-mono text-[10px] font-bold text-sky-700">{b.vehicleNo}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">{b.sku} × {b.qty}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="font-bold text-slate-900">{formatINR(b.billedAmount)}</div>
+                        <div className="text-[11px] text-slate-500">
+                          Paid: <span className="font-semibold text-emerald-700">{formatINR(paidAmt)}</span>
+                          {dueAmt > 0 && <span className="text-rose-600"> (Due {formatINR(dueAmt)})</span>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge tone={pStatus === 'Paid' ? 'green' : pStatus === 'Half Paid' ? 'amber' : 'red'}>
+                          {pStatus}
+                        </Badge>
+                      </td>
+                      {isOwner && (
+                        <td className="px-4 py-3">
+                          {b.flags.length === 0 ? (
+                            <Badge tone="green">Clean</Badge>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {b.flags.map((f, i) => (
+                                <Badge key={i} tone="red"><AlertTriangle className="h-3 w-3" /> {f}</Badge>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      )}
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canEditBills && dueAmt > 0 && b.paymentMode !== 'Free/Goodwill' && (
+                            <button
+                              onClick={() => { setPayTarget(b); setPayInput(dueAmt); }}
+                              className="rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800"
+                            >
+                              Collect Due
+                            </button>
+                          )}
+                          {isOwner && (
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`Delete bill ${b.bookId} #${b.serialNo}? Stock will be restored to ${b.branch}.`)) {
+                                  onDeleteBill?.(b.id);
+                                }
+                              }}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              title="Admin Delete Bill (Restores Stock)"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Capture Paper Bill Modal */}
+      <Modal
+        open={showAdd}
+        onClose={() => setShowAdd(false)}
+        title="Capture Office Bill (Auto-Updates Branch Stock)"
+        subtitle="Bill save hote hi us office ka part stock automatically minus hoga. Paid amount kam daaloge to Unpaid / Half Paid me aayega."
+      >
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="text-xs font-medium text-slate-700">
+            Office Bill Book
+            <select
+              disabled={branchFilter !== 'ALL' && visibleBooks.length <= 1}
+              value={form.bookId}
+              onChange={(e) => {
+                const bkId = e.target.value;
+                const used = manualBills.filter((b) => b.bookId === bkId).map((b) => b.serialNo);
+                const bk = billBooks.find((x) => x.id === bkId);
+                const nextSerial = used.length > 0 ? Math.max(...used) + 1 : bk?.start || 1;
+                setForm({ ...form, bookId: bkId, serialNo: nextSerial });
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
+            >
+              {(branchFilter === 'ALL' ? billBooks : visibleBooks).map((bk) => (
+                <option key={bk.id} value={bk.id}>{bk.id} ({bk.branch})</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Printed Serial No. *
+            <input type="number" required value={form.serialNo} onChange={(e) => setForm({ ...form, serialNo: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+            Customer Name *
+            <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} placeholder="e.g. Ramesh Kisan" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Customer Place / Village
+            <input value={form.customerPlace} onChange={(e) => setForm({ ...form, customerPlace: e.target.value })} placeholder="e.g. Pipariya Kalan" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Vehicle Number (Optional)
+            <input value={form.vehicleNo} onChange={(e) => setForm({ ...form, vehicleNo: e.target.value.toUpperCase() })} placeholder="MP-15-TR-XXXX" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+            Search & Select Part Sold ({formBranch} Stock: {branchAvailStock})
+            <input
+              value={billPartSearch}
+              onChange={(e) => {
+                const q = e.target.value;
+                setBillPartSearch(q);
+                const matches = parts.filter((p) => `${p.sku} ${p.name}`.toLowerCase().includes(q.toLowerCase().trim()));
+                if (matches.length > 0 && !matches.some((m) => m.sku === form.sku)) {
+                  setForm((prev) => ({ ...prev, sku: matches[0].sku }));
+                }
+              }}
+              placeholder="Search spare part by SKU or Name..."
+              className="mt-1 mb-1.5 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+            />
+            <select value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
+              {parts
+                .filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(billPartSearch.toLowerCase().trim()))
+                .map((p) => (
+                  <option key={p.sku} value={p.sku}>
+                    [{p.sku}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs · Min ₹{p.minSellingPrice})
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Qty
+            <input type="number" min="1" max={Math.max(1, branchAvailStock)} value={form.qty} onChange={(e) => setForm({ ...form, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Total Bill Amount (Min: {formatINR(minExpected)})
+            <input
+              type="number"
+              min="0"
+              value={form.billedAmount}
+              onChange={(e) => setForm({ ...form, billedAmount: Number(e.target.value), paidAmount: Number(e.target.value) })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Paid Now (0 = Unpaid, Less = Half Paid)
+            <input
+              type="number"
+              min="0"
+              max={form.billedAmount}
+              value={form.paidAmount}
+              onChange={(e) => setForm({ ...form, paidAmount: Number(e.target.value) })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+            Payment Mode
+            <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
+              <option>Cash</option>
+              <option>UPI</option>
+              <option>Credit</option>
+              <option>Free/Goodwill</option>
+            </select>
+          </label>
+          <label className="sm:col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600 hover:border-emerald-400 hover:bg-emerald-50">
+            <Camera className="h-4 w-4 text-emerald-700" />
+            {photoName ? `Selected: ${photoName} (SHA-256 Hashed)` : 'Upload / Click Bill Photo (Detects Duplicate Bills!)'}
+            <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
+          </label>
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setShowAdd(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
+              {offlineMode ? 'Save to Offline Queue' : 'Save Bill & Deduct Stock'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Collect Due Payment Modal */}
+      <Modal open={!!payTarget} onClose={() => setPayTarget(null)} title={`Collect Due Payment — ${payTarget?.bookId} #${payTarget?.serialNo}`}>
+        {payTarget && (
+          <form onSubmit={handleConfirmPayDue} className="space-y-3">
+            <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+              Customer: <strong>{payTarget.customer}</strong> · Total: {formatINR(payTarget.billedAmount)} · Already Paid: {formatINR(payTarget.paidAmount ?? 0)}
+            </div>
+            <label className="block text-xs font-medium text-slate-700">
+              Amount Receiving Now (₹)
+              <input type="number" min="1" max={Math.max(1, payTarget.billedAmount - (payTarget.paidAmount ?? 0))} required value={payInput} onChange={(e) => setPayInput(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" />
+            </label>
+            <label className="block text-xs font-medium text-slate-700">
+              Payment Mode
+              <select value={payModeInput} onChange={(e) => setPayModeInput(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
+                <option>UPI</option>
+                <option>Cash</option>
+                <option>NEFT</option>
+              </select>
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setPayTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="rounded-lg bg-sky-700 px-4 py-2 text-xs font-bold text-white">Record Payment</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}
