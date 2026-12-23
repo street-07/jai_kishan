@@ -38,18 +38,17 @@ import {
 
 const router = express.Router();
 
-// Helper: append immutable audit log entry
-async function logAudit(user, { branch, module, action, severity = 'info' }) {
-  const count = await AuditLog.countDocuments();
+// Helper: append immutable audit log entry (non-blocking for fast saves)
+function logAudit(user, { branch, module, action, severity = 'info' }) {
   return AuditLog.create({
-    id: `LOG-${String(count + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`,
+    id: `LOG-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
     ts: nowTimestamp(),
     role: user.role === 'owner' ? 'Owner (Admin)' : `${user.role} (${user.name})`,
     branch: branch || user.branch || 'HQ',
     module,
     action,
     severity,
-  });
+  }).catch((err) => console.error('[AuditLog Error]', err.message));
 }
 
 // Helper: branch scope filter for office staff
@@ -369,11 +368,33 @@ router.post('/alerts/dismiss', requireRoles('owner'), async (req, res) => {
 // ================= SALES, F&I & INSURANCE (Owner, Manager & Accountant can add sale) =================
 router.post('/sales', requireRoles('owner', 'manager', 'accountant'), async (req, res) => {
   const form = req.body || {};
-  const count = await Sale.countDocuments();
+  const [count, brokers] = await Promise.all([Sale.countDocuments(), Broker.find()]);
   const id = `SL-${2401 + count}`;
-  const brokers = await Broker.find();
-  const broker = brokers.find((b) => b.id === form.brokerId);
-  const brokerIssues = validateBroker(broker, brokers);
+
+  const customBrokerName = String(form.brokerName || '').trim();
+  const isNewBroker = form.brokerId === '__NEW__' || (!form.brokerId && Boolean(customBrokerName));
+  let broker = null;
+  if (form.brokerId && form.brokerId !== '__NEW__') {
+    broker = brokers.find((b) => b.id === form.brokerId) || null;
+  } else if (customBrokerName) {
+    broker = brokers.find((b) => b.name.toLowerCase().trim() === customBrokerName.toLowerCase()) || null;
+    if (!broker) {
+      const newBrkId = `BRK-${String(brokers.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
+      broker = await Broker.create({
+        id: newBrkId,
+        name: customBrokerName,
+        phone: String(form.brokerPhone || '').trim(),
+        place: String(form.brokerPlace || '').trim(),
+        pan: '',
+        bankLast4: '',
+        kycApproved: false,
+      });
+    }
+  }
+
+  const effectiveBrokerId = broker?.id || (isNewBroker && customBrokerName ? customBrokerName : '');
+  const hasBroker = Boolean(effectiveBrokerId || customBrokerName);
+  const brokerIssues = hasBroker ? validateBroker(broker, brokers) : [];
   const insOk = isInsuranceValid(form.insuranceCode);
   const branch = req.user.role === 'owner' ? form.branch || 'HQ' : req.user.branch === 'ALL' ? form.branch || 'HQ' : req.user.branch;
 
@@ -423,15 +444,15 @@ router.post('/sales', requireRoles('owner', 'manager', 'accountant'), async (req
     insurancePremium: Number(form.insurancePremium || 16500),
     insuranceCode: form.insuranceCode,
     insuranceVerified: insOk,
-    brokerId: form.brokerId || '',
-    brokerClaimAmount: form.brokerId ? Number(form.brokerClaimAmount || 0) : 0,
+    brokerId: effectiveBrokerId,
+    brokerClaimAmount: hasBroker ? Number(form.brokerClaimAmount || 0) : 0,
     brokerCustomerConfirmed: brokerIssues.length === 0,
-    brokerPayoutStatus: !form.brokerId ? 'None' : brokerIssues.length > 0 ? 'Blocked' : 'Pending',
+    brokerPayoutStatus: !hasBroker ? 'None' : brokerIssues.length > 0 ? 'Blocked' : 'Pending',
     brokerDetails: {
-      name: form.brokerName || broker?.name || '',
-      phone: form.brokerPhone || broker?.phone || '',
-      place: form.brokerPlace || broker?.place || '',
-      amount: form.brokerId || form.brokerName ? Number(form.brokerClaimAmount || 0) : 0,
+      name: customBrokerName || broker?.name || '',
+      phone: String(form.brokerPhone || broker?.phone || '').trim(),
+      place: String(form.brokerPlace || broker?.place || '').trim(),
+      amount: hasBroker ? Number(form.brokerClaimAmount || 0) : 0,
       pan: broker?.pan || '',
       bankLast4: broker?.bankLast4 || '',
       paymentMode: 'Bank NEFT',
@@ -457,15 +478,15 @@ router.post('/sales', requireRoles('owner', 'manager', 'accountant'), async (req
     },
   });
 
-  if (form.brokerId && Number(form.brokerClaimAmount) > 0) {
+  if (hasBroker && Number(form.brokerClaimAmount) > 0) {
     const aCount = await Approval.countDocuments();
     await Approval.create({
-      id: `APR-${String(aCount + 1).padStart(2, '0')}`,
+      id: `APR-${String(aCount + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
       type: 'Broker Payout',
       branch,
       requestedBy: req.user.name,
       amount: Number(form.brokerClaimAmount),
-      detail: `${broker?.name || 'Broker'} on ${id}${brokerIssues.length ? ' — ' + brokerIssues[0] : ''}`,
+      detail: `${customBrokerName || broker?.name || 'Broker'} on ${id}${brokerIssues.length ? ' — ' + brokerIssues[0] : ''}`,
       status: 'Pending',
       refId: id,
       date: sale.date,
@@ -2150,6 +2171,11 @@ router.post('/staff-details', requireRoles('owner', 'manager'), async (req, res)
       joiningDate: f.joiningDate || new Date().toISOString().slice(0, 10),
       baseSalary: Math.max(0, Number(f.baseSalary || 0)),
       commissionRateNote: String(f.commissionRateNote || '').trim(),
+      targetYear: String(f.targetYear || new Date().getFullYear()),
+      yearlyTargetTractors: Math.max(0, Number(f.yearlyTargetTractors || 0)),
+      yearlyTargetAmount: Math.max(0, Number(f.yearlyTargetAmount || 0)),
+      monthlyTargetTractors: Math.max(0, Number(f.monthlyTargetTractors || 0)),
+      monthlyTargetAmount: Math.max(0, Number(f.monthlyTargetAmount || 0)),
       notes: String(f.notes || '').trim(),
       payouts: [],
     });
@@ -2163,6 +2189,11 @@ router.post('/staff-details', requireRoles('owner', 'manager'), async (req, res)
     if (f.joiningDate !== undefined) doc.joiningDate = f.joiningDate;
     if (f.baseSalary !== undefined) doc.baseSalary = Math.max(0, Number(f.baseSalary || 0));
     if (f.commissionRateNote !== undefined) doc.commissionRateNote = String(f.commissionRateNote).trim();
+    if (f.targetYear !== undefined) doc.targetYear = String(f.targetYear || new Date().getFullYear());
+    if (f.yearlyTargetTractors !== undefined) doc.yearlyTargetTractors = Math.max(0, Number(f.yearlyTargetTractors || 0));
+    if (f.yearlyTargetAmount !== undefined) doc.yearlyTargetAmount = Math.max(0, Number(f.yearlyTargetAmount || 0));
+    if (f.monthlyTargetTractors !== undefined) doc.monthlyTargetTractors = Math.max(0, Number(f.monthlyTargetTractors || 0));
+    if (f.monthlyTargetAmount !== undefined) doc.monthlyTargetAmount = Math.max(0, Number(f.monthlyTargetAmount || 0));
     if (f.notes !== undefined) doc.notes = String(f.notes).trim();
     await doc.save();
   }

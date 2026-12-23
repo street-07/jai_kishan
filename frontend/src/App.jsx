@@ -1,18 +1,27 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { apiFetch, getToken, setToken } from './api';
+import { apiFetch, getToken, getTokenExpiryMs, registerLogoutHandler, setToken, warmBackend } from './api';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { initTheme } from './components/ThemeToggle';
 import { PortalLanding } from './pages/PortalLanding';
 import { LoginPortalSelect } from './pages/LoginPortalSelect';
-import { OwnerLogin } from './pages/OwnerLogin';
-import { OfficeLogin } from './pages/OfficeLogin';
-import { OwnerDashboard } from './pages/OwnerDashboard';
-import { OfficeDashboard } from './pages/OfficeDashboard';
-import { CustomerDetailPage } from './pages/CustomerDetailPage';
-import { OldTractorsPage } from './pages/OldTractorsPage';
-import { PartDetailPage } from './pages/PartDetailPage';
-import { StaffDetailPage } from './pages/StaffDetailPage';
+
+const OwnerLogin = lazy(() => import('./pages/OwnerLogin').then((m) => ({ default: m.OwnerLogin })));
+const OfficeLogin = lazy(() => import('./pages/OfficeLogin').then((m) => ({ default: m.OfficeLogin })));
+const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard })));
+const OfficeDashboard = lazy(() => import('./pages/OfficeDashboard').then((m) => ({ default: m.OfficeDashboard })));
+const CustomerDetailPage = lazy(() => import('./pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })));
+const OldTractorsPage = lazy(() => import('./pages/OldTractorsPage').then((m) => ({ default: m.OldTractorsPage })));
+const PartDetailPage = lazy(() => import('./pages/PartDetailPage').then((m) => ({ default: m.PartDetailPage })));
+const StaffDetailPage = lazy(() => import('./pages/StaffDetailPage').then((m) => ({ default: m.StaffDetailPage })));
+
+function RouteLoader() {
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center text-sm font-semibold">
+      Loading Jai Kishan Traders...
+    </div>
+  );
+}
 
 export default function App() {
   const [ownerUser, setOwnerUser] = useState(null);
@@ -21,7 +30,46 @@ export default function App() {
 
   useEffect(() => {
     initTheme();
+    warmBackend();
+    registerLogoutHandler((portal) => {
+      if (portal === 'owner') setOwnerUser(null);
+      else setOfficeUser(null);
+    });
+    return () => registerLogoutHandler(null);
   }, []);
+
+  // Auto-logout strictly after 12 hours of login (for both Admin & Office portals)
+  useEffect(() => {
+    const timers = [];
+    const scheduleAutoLogout = (portal, activeUser) => {
+      if (!activeUser) return;
+      const token = getToken(portal);
+      if (!token) {
+        if (portal === 'owner') setOwnerUser(null);
+        else setOfficeUser(null);
+        return;
+      }
+      const remaining = Math.max(0, getTokenExpiryMs(token, portal) - Date.now());
+      const timer = setTimeout(() => {
+        setToken(portal, null);
+        if (portal === 'owner') setOwnerUser(null);
+        else setOfficeUser(null);
+      }, Math.min(remaining, 2147483647));
+      timers.push(timer);
+    };
+    scheduleAutoLogout('owner', ownerUser);
+    scheduleAutoLogout('office', officeUser);
+
+    const guard = setInterval(() => {
+      if (ownerUser && !getToken('owner')) setOwnerUser(null);
+      if (officeUser && !getToken('office')) setOfficeUser(null);
+    }, 30000);
+
+    return () => {
+      timers.forEach(clearTimeout);
+      clearInterval(guard);
+    };
+  }, [ownerUser, officeUser]);
 
   useEffect(() => {
     async function restoreSessions() {
@@ -67,7 +115,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <ConfirmDialogHost />
-      <Routes>
+      <Suspense fallback={<RouteLoader />}>
+        <Routes>
         <Route path="/" element={<PortalLanding />} />
         <Route path="/login" element={<LoginPortalSelect />} />
 
@@ -124,7 +173,8 @@ export default function App() {
         />
 
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

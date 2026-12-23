@@ -20,7 +20,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { apiFetch, setToken } from '../api';
+import { apiFetch, getCachedBootstrap, setCachedBootstrap, setToken } from '../api';
 import { UI_TEXT } from '../data/i18n';
 import { DashboardView } from '../components/DashboardView';
 import { SalesView } from '../components/SalesView';
@@ -47,7 +47,7 @@ export function OwnerDashboard({ user, onLogout }) {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const swipeHandlers = useSwipeBack();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => getCachedBootstrap('owner'));
   const [users, setUsers] = useState([]);
   const activeTab = searchParams.get('tab') || location.state?.tab || 'dashboard';
   const setActiveTab = useCallback(
@@ -61,7 +61,7 @@ export function OwnerDashboard({ user, onLogout }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [flashOpen, setFlashOpen] = useState(false);
   const [toast, setToast] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedBootstrap('owner'));
   const [refreshing, setRefreshing] = useState(false);
   const [pendingCred, setPendingCred] = useState(() => consumePendingSavePrompt('owner'));
 
@@ -72,15 +72,17 @@ export function OwnerDashboard({ user, onLogout }) {
     setTimeout(() => setToast(null), 3600);
   };
 
-  const refresh = useCallback(async (manual = false) => {
+  const refresh = useCallback(async (manual = false, includeUsers = false) => {
     if (manual) setRefreshing(true);
     try {
+      const needUsers = includeUsers || users.length === 0;
       const [boot, usersRes] = await Promise.all([
         apiFetch('/api/bootstrap', { portal: 'owner' }),
-        apiFetch('/api/auth/users', { portal: 'owner' }),
+        needUsers ? apiFetch('/api/auth/users', { portal: 'owner' }) : Promise.resolve(null),
       ]);
       setData(boot);
-      setUsers(usersRes.users || []);
+      setCachedBootstrap('owner', boot);
+      if (usersRes) setUsers(usersRes.users || []);
       if (manual) notify('Data refreshed from MongoDB!', 'success');
     } catch (err) {
       if (err.status === 401) {
@@ -93,7 +95,7 @@ export function OwnerDashboard({ user, onLogout }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [navigate]);
+  }, [navigate, users.length]);
 
   useEffect(() => {
     refresh();
@@ -128,10 +130,10 @@ export function OwnerDashboard({ user, onLogout }) {
       }, 0);
   }, [data, branchFilter]);
 
-  const handleAction = async (fn, successMsg) => {
+  const handleAction = async (fn, successMsg, includeUsers = false) => {
     try {
       const res = await fn();
-      await refresh();
+      await refresh(false, includeUsers);
       if (res?.alert) notify(res.alert, 'error');
       else if (successMsg) notify(successMsg, 'success');
       return true;
@@ -519,9 +521,9 @@ export function OwnerDashboard({ user, onLogout }) {
           {activeTab === 'staff' && (
             <StaffView
               users={users}
-              onCreateUser={(form) => handleAction(() => apiFetch('/api/auth/users', { method: 'POST', portal: 'owner', body: form }), 'Office staff account created in MongoDB!')}
-              onToggleUser={(id) => handleAction(() => apiFetch(`/api/auth/users/${id}/toggle`, { method: 'PATCH', portal: 'owner' }), 'Staff access updated!')}
-              onResetPassword={(id, newPassword) => handleAction(() => apiFetch(`/api/auth/users/${id}/reset-password`, { method: 'PATCH', portal: 'owner', body: { newPassword } }), 'Staff password updated!')}
+              onCreateUser={(form) => handleAction(() => apiFetch('/api/auth/users', { method: 'POST', portal: 'owner', body: form }), 'Office staff account created in MongoDB!', true)}
+              onToggleUser={(id) => handleAction(() => apiFetch(`/api/auth/users/${id}/toggle`, { method: 'PATCH', portal: 'owner' }), 'Staff access updated!', true)}
+              onResetPassword={(id, newPassword) => handleAction(() => apiFetch(`/api/auth/users/${id}/reset-password`, { method: 'PATCH', portal: 'owner', body: { newPassword } }), 'Staff password updated!', true)}
             />
           )}
           {activeTab === 'audit' && (

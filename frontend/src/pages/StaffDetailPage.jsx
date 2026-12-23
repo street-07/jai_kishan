@@ -58,9 +58,10 @@ export function StaffDetailPage({ portal, user }) {
   const [boot, setBoot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
-  const [subTab, setSubTab] = useState('tractors'); // tractors | brokers | salary
+  const [subTab, setSubTab] = useState('tractors'); // tractors | salary | brokers
   const [dealFilter, setDealFilter] = useState('ALL'); // ALL | DUE | PAID
   const [dealSearch, setDealSearch] = useState('');
+  const [targetMonth, setTargetMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   const [editModal, setEditModal] = useState(false);
   const [payoutModal, setPayoutModal] = useState(false);
@@ -128,6 +129,11 @@ export function StaffDetailPage({ portal, user }) {
         joiningDate: sp.joiningDate || '',
         baseSalary: Number(sp.baseSalary || 0),
         commissionRateNote: sp.commissionRateNote || '',
+        targetYear: sp.targetYear || String(new Date().getFullYear()),
+        yearlyTargetTractors: Number(sp.yearlyTargetTractors || 0),
+        yearlyTargetAmount: Number(sp.yearlyTargetAmount || 0),
+        monthlyTargetTractors: Number(sp.monthlyTargetTractors || 0),
+        monthlyTargetAmount: Number(sp.monthlyTargetAmount || 0),
         notes: sp.notes || '',
         payouts: sp.payouts || [],
         deals: [],
@@ -149,6 +155,11 @@ export function StaffDetailPage({ portal, user }) {
           joiningDate: '',
           baseSalary: 0,
           commissionRateNote: '',
+          targetYear: String(new Date().getFullYear()),
+          yearlyTargetTractors: 0,
+          yearlyTargetAmount: 0,
+          monthlyTargetTractors: 0,
+          monthlyTargetAmount: 0,
           notes: '',
           payouts: [],
           deals: [],
@@ -173,6 +184,11 @@ export function StaffDetailPage({ portal, user }) {
           joiningDate: '',
           baseSalary: 12000,
           commissionRateNote: 'Per tractor deal commission',
+          targetYear: String(new Date().getFullYear()),
+          yearlyTargetTractors: 0,
+          yearlyTargetAmount: 0,
+          monthlyTargetTractors: 0,
+          monthlyTargetAmount: 0,
           notes: '',
           payouts: [],
           deals: [],
@@ -248,8 +264,12 @@ export function StaffDetailPage({ portal, user }) {
       entry.deals.push({
         saleId: s.id,
         date: s.date,
+        branch: s.branch || 'HQ',
         customer: s.customer,
         model: s.model,
+        vehicleNo: s.vehicleNo || '',
+        chassisNo: s.chassisNo || '',
+        salePrice: Number(s.salePrice || 0),
         amount: amt,
         status: s.brokerPayoutStatus || 'Pending',
       });
@@ -323,10 +343,56 @@ export function StaffDetailPage({ portal, user }) {
       joiningDate: staff.joiningDate || new Date().toISOString().slice(0, 10),
       baseSalary: staff.baseSalary || 0,
       commissionRateNote: staff.commissionRateNote || '',
+      targetYear: staff.targetYear || String(new Date().getFullYear()),
+      yearlyTargetTractors: staff.yearlyTargetTractors || 0,
+      yearlyTargetAmount: staff.yearlyTargetAmount || 0,
+      monthlyTargetTractors: staff.monthlyTargetTractors || 0,
+      monthlyTargetAmount: staff.monthlyTargetAmount || 0,
       notes: staff.notes || '',
     });
     setEditModal(true);
   };
+
+  const targetMetrics = useMemo(() => {
+    if (!staff) return null;
+    const year = staff.targetYear || targetMonth.slice(0, 4);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((label, idx) => {
+      const ym = `${year}-${String(idx + 1).padStart(2, '0')}`;
+      const rows = staff.dealRows.filter((d) => String(d.date || '').startsWith(ym));
+      return {
+        ym,
+        label,
+        count: rows.length,
+        value: rows.reduce((s, d) => s + d.net, 0),
+      };
+    });
+    const monthlyRows = staff.dealRows.filter((d) => String(d.date || '').startsWith(targetMonth));
+    const monthlySoldCount = monthlyRows.length;
+    const monthlySoldValue = monthlyRows.reduce((s, d) => s + d.net, 0);
+    const yearlyRows = staff.dealRows.filter((d) => String(d.date || '').startsWith(year));
+    const yearlySoldCount = yearlyRows.length;
+    const yearlySoldValue = yearlyRows.reduce((s, d) => s + d.net, 0);
+    const monthlyPct = staff.monthlyTargetAmount > 0
+      ? Math.min(100, Math.round((monthlySoldValue / staff.monthlyTargetAmount) * 100))
+      : staff.monthlyTargetTractors > 0
+      ? Math.min(100, Math.round((monthlySoldCount / staff.monthlyTargetTractors) * 100))
+      : 0;
+    const yearlyPct = staff.yearlyTargetAmount > 0
+      ? Math.min(100, Math.round((yearlySoldValue / staff.yearlyTargetAmount) * 100))
+      : staff.yearlyTargetTractors > 0
+      ? Math.min(100, Math.round((yearlySoldCount / staff.yearlyTargetTractors) * 100))
+      : 0;
+    return {
+      year,
+      months,
+      monthlySoldCount,
+      monthlySoldValue,
+      yearlySoldCount,
+      yearlySoldValue,
+      monthlyPct,
+      yearlyPct,
+    };
+  }, [staff, targetMonth]);
 
   const openPayoutModal = (defaultType = 'Salary') => {
     if (!staff) return;
@@ -516,7 +582,135 @@ export function StaffDetailPage({ portal, user }) {
               </div>
             </Card>
 
-            {/* Section Switcher Buttons: Tractors Sold | Registered Brokers & Payouts | Salary & Commission */}
+            {/* Yearly & Monthly Salesman Target Tracker (Auto-Updated from Tractor Sales) */}
+            {targetMetrics && (
+              <Card className="p-5 border-emerald-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      Yearly &amp; Monthly Tractor Target Progress ({targetMetrics.year})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Manager target entry karein — naye tractor sale hone par target progress automatically update hoti hai.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                      <span>Month:</span>
+                      <input
+                        type="month"
+                        value={targetMonth}
+                        onChange={(e) => setTargetMonth(e.target.value)}
+                        className="bg-transparent text-xs font-bold outline-none"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={openEditModal}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> Set Yearly / Monthly Target
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 tabular-nums">
+                  <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold uppercase text-sky-900">Monthly Target ({targetMonth})</span>
+                      <Badge tone={targetMetrics.monthlyPct >= 100 ? 'green' : 'blue'}>{targetMetrics.monthlyPct}% Achieved</Badge>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Tractors Sold</div>
+                        <div className="text-base font-extrabold text-slate-900">
+                          {targetMetrics.monthlySoldCount} / {staff.monthlyTargetTractors || 'Not Set'} Tractors
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Target Sales Value</div>
+                        <div className="text-base font-extrabold text-sky-800">
+                          {formatINR(targetMetrics.monthlySoldValue)} / {formatINR(staff.monthlyTargetAmount || 0)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-sky-100">
+                      <div
+                        className={`h-full rounded-full transition-all ${targetMetrics.monthlyPct >= 100 ? 'bg-emerald-600' : 'bg-sky-600'}`}
+                        style={{ width: `${targetMetrics.monthlyPct}%` }}
+                      />
+                    </div>
+                    {staff.monthlyTargetAmount > 0 && (
+                      <div className="text-[11px] font-semibold text-slate-600">
+                        Remaining Monthly Target Value: <strong className="text-slate-900">{formatINR(Math.max(0, staff.monthlyTargetAmount - targetMetrics.monthlySoldValue))}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold uppercase text-amber-900">Yearly Target ({targetMetrics.year})</span>
+                      <Badge tone={targetMetrics.yearlyPct >= 100 ? 'green' : 'amber'}>{targetMetrics.yearlyPct}% Achieved</Badge>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Tractors Sold (YTD)</div>
+                        <div className="text-base font-extrabold text-slate-900">
+                          {targetMetrics.yearlySoldCount} / {staff.yearlyTargetTractors || 'Not Set'} Tractors
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">Yearly Target Value</div>
+                        <div className="text-base font-extrabold text-amber-900">
+                          {formatINR(targetMetrics.yearlySoldValue)} / {formatINR(staff.yearlyTargetAmount || 0)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-amber-100">
+                      <div
+                        className={`h-full rounded-full transition-all ${targetMetrics.yearlyPct >= 100 ? 'bg-emerald-600' : 'bg-amber-500'}`}
+                        style={{ width: `${targetMetrics.yearlyPct}%` }}
+                      />
+                    </div>
+                    {staff.yearlyTargetAmount > 0 && (
+                      <div className="text-[11px] font-semibold text-slate-600">
+                        Remaining Yearly Target Value: <strong className="text-slate-900">{formatINR(Math.max(0, staff.yearlyTargetAmount - targetMetrics.yearlySoldValue))}</strong>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-12 tabular-nums">
+                  {targetMetrics.months.map((m) => {
+                    const isSel = m.ym === targetMonth;
+                    const hit = staff.monthlyTargetTractors > 0 && m.count >= staff.monthlyTargetTractors;
+                    return (
+                      <button
+                        key={m.ym}
+                        type="button"
+                        onClick={() => setTargetMonth(m.ym)}
+                        className={`rounded-xl border p-2 text-left transition ${
+                          isSel
+                            ? 'border-sky-600 bg-sky-50 ring-1 ring-sky-500'
+                            : hit
+                            ? 'border-emerald-300 bg-emerald-50/50'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
+                          <span>{m.label}</span>
+                          {hit && <span className="text-emerald-700">✓</span>}
+                        </div>
+                        <div className="mt-0.5 text-xs font-extrabold text-slate-900">{m.count} Tr</div>
+                        <div className="text-[10px] font-semibold text-slate-500 truncate">{formatINR(m.value)}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+            )}
+
+            {/* Section Switcher Buttons: Tractors Sold | Salary & Commission | Broker Detail */}
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
               <button
                 type="button"
@@ -529,21 +723,21 @@ export function StaffDetailPage({ portal, user }) {
               </button>
               <button
                 type="button"
-                onClick={() => setSubTab('brokers')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                  subTab === 'brokers' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Users className="h-3.5 w-3.5" /> Registered Brokers &amp; Paisa Paid ({staff.registeredBrokers.length})
-              </button>
-              <button
-                type="button"
                 onClick={() => setSubTab('salary')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition ${
                   subTab === 'salary' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 <CreditCard className="h-3.5 w-3.5" /> Salary &amp; Commission Ledger ({staff.payouts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('brokers')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition ${
+                  subTab === 'brokers' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" /> Broker Detail ({staff.registeredBrokers.length})
               </button>
             </div>
 
@@ -701,57 +895,92 @@ export function StaffDetailPage({ portal, user }) {
                 <Card className="overflow-hidden">
                   <div className="border-b border-slate-200 px-5 py-3.5">
                     <h3 className="text-sm font-bold text-slate-900">
-                      Registered Brokers &amp; Payout Details ({staff.registeredBrokers.length})
+                      Broker Detail &amp; Sold Tractors by Each Broker ({staff.registeredBrokers.length})
                     </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {staff.name} ne aaj tak jitne bhi broker ke naam enter kiye hain — har broker ka complete detail aur usne kaun si gaadi sale karwayi hai.
+                    </p>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        <tr>
-                          <th className="px-4 py-3">Broker Name &amp; ID</th>
-                          <th className="px-4 py-3">Phone &amp; Place</th>
-                          <th className="px-4 py-3">PAN / Bank KYC</th>
-                          <th className="px-4 py-3 text-center">Deals</th>
-                          <th className="px-4 py-3 text-right">Claimed</th>
-                          <th className="px-4 py-3 text-right">Paisa Diya Gya (Paid)</th>
-                          <th className="px-4 py-3 text-right">Pending</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 tabular-nums">
-                        {brokersPage.paginatedItems.length === 0 ? (
-                          <tr>
-                            <td colSpan="7" className="px-4 py-8 text-center text-slate-500">
-                              Is staff ke deals me abhi koi broker registered nahi hai (saari direct sales hain).
-                            </td>
-                          </tr>
-                        ) : (
-                          brokersPage.paginatedItems.map((b) => (
-                            <tr key={b.id} className="hover:bg-slate-50">
-                              <td className="px-4 py-3">
-                                <div className="font-bold text-slate-900">{b.name}</div>
-                                <div className="font-mono text-[10px] text-slate-400">{b.id}</div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="font-semibold text-slate-800">{b.phone || '—'}</div>
-                                <div className="text-[11px] text-slate-500">{b.place || '—'}</div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="font-mono text-[11px] text-slate-700">PAN: {b.pan || 'MISSING'} · A/C: {b.bankLast4 || '—'}</div>
+                  <div className="divide-y divide-slate-200 tabular-nums">
+                    {brokersPage.paginatedItems.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-xs text-slate-500">
+                        Is staff ke deals me abhi koi broker registered nahi hai (saari direct sales hain).
+                      </div>
+                    ) : (
+                      brokersPage.paginatedItems.map((b) => (
+                        <div key={b.id} className="p-5 space-y-3 hover:bg-slate-50/50">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-extrabold text-slate-900">{b.name}</span>
+                                <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600">{b.id}</span>
                                 <Badge tone={b.kycApproved ? 'green' : 'amber'}>
                                   {b.kycApproved ? 'KYC Verified' : 'Unverified KYC'}
                                 </Badge>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <Badge tone="blue">{b.dealsCount} Deals</Badge>
-                              </td>
-                              <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(b.totalClaimed)}</td>
-                              <td className="px-4 py-3 text-right font-extrabold text-emerald-700">{formatINR(b.totalPaid)}</td>
-                              <td className="px-4 py-3 text-right font-bold text-amber-700">{formatINR(b.totalPending)}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                                <Badge tone="blue">{b.dealsCount} Tractors Sold</Badge>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                                <span>Phone: <strong>{b.phone || '—'}</strong></span>
+                                <span>Place: <strong>{b.place || '—'}</strong></span>
+                                <span className="font-mono text-[11px]">PAN: {b.pan || 'MISSING'} · A/C: {b.bankLast4 || '—'}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-4 text-right text-xs">
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-slate-400">Claimed</div>
+                                <div className="font-extrabold text-slate-900">{formatINR(b.totalClaimed)}</div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-emerald-700">Paid</div>
+                                <div className="font-extrabold text-emerald-700">{formatINR(b.totalPaid)}</div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-amber-700">Pending</div>
+                                <div className="font-extrabold text-amber-700">{formatINR(b.totalPending)}</div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Vehicles / Tractors Sold by this Broker */}
+                          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                            <div className="border-b border-slate-100 bg-slate-50 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                              Vehicles Sold via {b.name} ({b.deals.length})
+                            </div>
+                            <div className="divide-y divide-slate-100">
+                              {b.deals.map((bd) => (
+                                <div key={bd.saleId} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                                  <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono font-bold text-slate-900">{bd.saleId}</span>
+                                      <span className="font-bold text-emerald-900">{bd.model}</span>
+                                      {bd.vehicleNo && <Badge tone="blue">{bd.vehicleNo}</Badge>}
+                                      <Badge tone="slate">{bd.branch}</Badge>
+                                    </div>
+                                    <div className="mt-0.5 text-[11px] text-slate-500">
+                                      Customer: <strong className="text-slate-800">{bd.customer}</strong> · Date: {bd.date} · Sale Price: <strong>{formatINR(bd.salePrice)}</strong>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="font-bold text-amber-800">{formatINR(bd.amount)}</span>
+                                    <Badge tone={bd.status === 'Approved' || bd.status === 'Paid' ? 'green' : bd.status === 'Blocked' ? 'red' : 'amber'}>
+                                      {bd.status}
+                                    </Badge>
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(isOwnerPortal ? `/owner/sales/${bd.saleId}` : `/office/sales/${bd.saleId}`)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                                    >
+                                      Open File <ArrowUpRight className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                   <PaginationBar
                     page={brokersPage.page}
@@ -884,6 +1113,31 @@ export function StaffDetailPage({ portal, user }) {
             Commission Rule
             <input value={profileForm.commissionRateNote || ''} onChange={(e) => setProfileForm({ ...profileForm, commissionRateNote: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </label>
+          <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2 text-xs font-extrabold text-emerald-900">
+              Yearly &amp; Monthly Tractor Targets (Manager Entry — Auto-Updates on Sale)
+            </div>
+            <label className="text-xs font-semibold text-slate-700">
+              Monthly Tractor Target (Units)
+              <input type="number" min="0" value={profileForm.monthlyTargetTractors || 0} onChange={(e) => setProfileForm({ ...profileForm, monthlyTargetTractors: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Monthly Target Value (₹)
+              <input type="number" min="0" value={profileForm.monthlyTargetAmount || 0} onChange={(e) => setProfileForm({ ...profileForm, monthlyTargetAmount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Yearly Tractor Target (Units)
+              <input type="number" min="0" value={profileForm.yearlyTargetTractors || 0} onChange={(e) => setProfileForm({ ...profileForm, yearlyTargetTractors: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Yearly Target Value (₹)
+              <input type="number" min="0" value={profileForm.yearlyTargetAmount || 0} onChange={(e) => setProfileForm({ ...profileForm, yearlyTargetAmount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+              Target Year
+              <input value={profileForm.targetYear || ''} onChange={(e) => setProfileForm({ ...profileForm, targetYear: e.target.value })} placeholder="2026" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+          </div>
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
             Remarks
             <input value={profileForm.notes || ''} onChange={(e) => setProfileForm({ ...profileForm, notes: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />

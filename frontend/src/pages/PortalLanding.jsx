@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -17,7 +17,7 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import { apiFetch } from '../api';
+import { apiFetch, warmBackend } from '../api';
 import { Modal } from '../components/Modal';
 import { VideoModal } from '../components/VideoModal';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -254,6 +254,10 @@ export function PortalLanding() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedMsg, setSubmittedMsg] = useState('');
   const [submitErr, setSubmitErr] = useState('');
+
+  useEffect(() => {
+    warmBackend();
+  }, []);
 
   const PRODUCTS_PER_PAGE = 4;
   const totalProductPages = Math.ceil(PRODUCTS.length / PRODUCTS_PER_PAGE);

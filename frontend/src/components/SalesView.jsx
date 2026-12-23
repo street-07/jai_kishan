@@ -115,6 +115,8 @@ export function SalesView({
     insurancePremium: 16500,
     insuranceCode: 'POSP-MGR-774',
     brokerId: 'BRK-03',
+    brokerName: '',
+    brokerPhone: '',
     brokerPlace: '',
     brokerClaimAmount: 6000,
     exchangeTractor: false,
@@ -210,9 +212,10 @@ export function SalesView({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!form.customer || !form.chassisNo) return;
+    if (form.brokerId === '__NEW__' && !String(form.brokerName || '').trim()) return;
     onAddSale(form);
     setShowAdd(false);
-    setForm({ ...form, customer: '', phone: '', vehicleNo: '', chassisNo: '', managerComment: '' });
+    setForm({ ...form, customer: '', phone: '', vehicleNo: '', chassisNo: '', brokerName: '', brokerPhone: '', managerComment: '' });
   };
 
   return (
@@ -907,17 +910,45 @@ export function SalesView({
           </label>
           <label className="text-xs font-medium text-slate-700">
             Broker Claim
-            <select value={form.brokerId} onChange={(e) => setForm({ ...form, brokerId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
+            <select
+              value={form.brokerId}
+              onChange={(e) => setForm({ ...form, brokerId: e.target.value, brokerName: '', brokerPhone: '' })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            >
               <option value="">No Broker (Direct Sale)</option>
               {brokers.map((b) => (
                 <option key={b.id} value={b.id}>{b.name}</option>
               ))}
+              <option value="__NEW__">+ Enter New Broker Name...</option>
             </select>
           </label>
           <label className="text-xs font-medium text-slate-700">
             Broker Amount (₹)
             <input type="number" value={form.brokerClaimAmount} onChange={(e) => setForm({ ...form, brokerClaimAmount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </label>
+          {form.brokerId === '__NEW__' && (
+            <>
+              <label className="text-xs font-medium text-slate-700">
+                New Broker Name *
+                <input
+                  required
+                  value={form.brokerName}
+                  onChange={(e) => setForm({ ...form, brokerName: e.target.value })}
+                  placeholder="e.g. Mahesh Patel"
+                  className="mt-1 w-full rounded-lg border border-emerald-400 bg-emerald-50/40 px-3 py-2 text-xs font-semibold"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-700">
+                New Broker Phone (Optional)
+                <input
+                  value={form.brokerPhone}
+                  onChange={(e) => setForm({ ...form, brokerPhone: e.target.value })}
+                  placeholder="e.g. 98260XXXXX"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </label>
+            </>
+          )}
           <label className="text-xs font-medium text-slate-700">
             Salesman Name
             <input value={form.salesmanName} onChange={(e) => setForm({ ...form, salesmanName: e.target.value })} placeholder="e.g. Rohit Dubey" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />

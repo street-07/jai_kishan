@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { User, AuditLog, OtpReset } from '../models/index.js';
-import { requireAuth, requireRoles, signToken } from '../middleware/auth.js';
+import { requireAuth, requireRoles, signToken, invalidateAuthCache } from '../middleware/auth.js';
 import { nowTimestamp } from '../utils/fraudEngine.js';
 import { sendAdminOtpEmail } from '../utils/mailer.js';
 
@@ -24,17 +24,16 @@ function publicUser(u, includeSecret = false) {
   return out;
 }
 
-async function logAuthEvent(user, action, severity = 'info') {
-  const count = await AuditLog.countDocuments();
-  await AuditLog.create({
-    id: `LOG-${String(count + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`,
+function logAuthEvent(user, action, severity = 'info') {
+  void AuditLog.create({
+    id: `LOG-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
     ts: nowTimestamp(),
     role: user.role === 'owner' ? 'Owner (Admin)' : `${user.role.toUpperCase()} (${user.name})`,
     branch: user.branch,
     module: 'Authentication',
     action,
     severity,
-  });
+  }).catch((err) => console.error('[AuthAudit]', err.message));
 }
 
 // Separate OWNER / ADMIN login endpoint — strictly rejects non-owner accounts
@@ -244,8 +243,9 @@ router.patch('/users/:id/reset-password', requireAuth, requireRoles('owner'), as
     target.passwordHash = await bcrypt.hash(newPassword, 10);
     target.encryptedPassword = newPassword;
     await target.save();
+    invalidateAuthCache(target._id);
 
-    await logAuthEvent(req.user, `Admin reset login password for staff ${target.name} (${target.email}).`, 'warning');
+    logAuthEvent(req.user, `Admin reset login password for staff ${target.name} (${target.email}).`, 'warning');
     return res.json({ user: publicUser(target, true) });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -260,7 +260,8 @@ router.patch('/users/:id/toggle', requireAuth, requireRoles('owner'), async (req
 
   target.active = !target.active;
   await target.save();
-  await logAuthEvent(req.user, `Owner ${target.active ? 'REACTIVATED' : 'REVOKED ACCESS'} for ${target.name} (${target.email}).`, target.active ? 'info' : 'warning');
+  invalidateAuthCache(target._id);
+  logAuthEvent(req.user, `Owner ${target.active ? 'REACTIVATED' : 'REVOKED ACCESS'} for ${target.name} (${target.email}).`, target.active ? 'info' : 'warning');
   return res.json({ user: publicUser(target, true) });
 });
 

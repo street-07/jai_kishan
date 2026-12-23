@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { connectDB } from './config/db.js';
@@ -72,6 +74,28 @@ app.use(
 );
 app.use(express.json({ limit: '4mb' }));
 
+// Lightweight Gzip compression for JSON payloads (>1 KB) to speed up bootstrap & data loads
+app.use((req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip')) return next();
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    const jsonStr = JSON.stringify(body);
+    if (jsonStr.length < 1024) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(jsonStr);
+    }
+    return zlib.gzip(Buffer.from(jsonStr, 'utf8'), (err, compressed) => {
+      if (err) return origJson(body);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      return res.send(compressed);
+    });
+  };
+  next();
+});
+
 app.use((req, _res, next) => {
   if (req.body && typeof req.body === 'object') req.body = sanitizeValue(req.body);
   if (req.params && typeof req.params === 'object') req.params = sanitizeValue(req.params);
@@ -126,16 +150,15 @@ app.post('/api/public/inquiries', createRateLimiter(15, 10 * 60 * 1000), async (
       readBy: [],
     });
 
-    const logCount = await AuditLog.countDocuments();
-    await AuditLog.create({
-      id: `LOG-${String(logCount + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`,
+    void AuditLog.create({
+      id: `LOG-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
       ts,
       role: 'Customer Inquiry',
       branch: 'HQ',
       module: 'Demo / Contact Form',
       action: `New Demo/Inquiry from ${inquiry.name} (${inquiry.phone}, ${inquiry.place}) for ${inquiry.model}: "${inquiry.message || 'Demo requested'}"`,
       severity: 'info',
-    });
+    }).catch(() => {});
 
     return res.status(201).json({ inquiry, ok: true });
   } catch (err) {

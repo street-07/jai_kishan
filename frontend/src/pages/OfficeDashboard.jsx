@@ -17,7 +17,7 @@ import {
   Wifi,
   Wrench,
 } from 'lucide-react';
-import { apiFetch, setToken } from '../api';
+import { apiFetch, getCachedBootstrap, setCachedBootstrap, setToken } from '../api';
 import { UI_TEXT } from '../data/i18n';
 import { SalesView } from '../components/SalesView';
 import { PartsView } from '../components/PartsView';
@@ -51,7 +51,7 @@ export function OfficeDashboard({ user, onLogout }) {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const swipeHandlers = useSwipeBack();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => getCachedBootstrap('office'));
   const [activeTab, setActiveTabState] = [
     searchParams.get('tab') || location.state?.tab || 'home',
     useCallback(
@@ -66,7 +66,7 @@ export function OfficeDashboard({ user, onLogout }) {
   const [lang, setLang] = useState('english');
   const [offlineMode, setOfflineMode] = useState(false);
   const [toast, setToast] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCachedBootstrap('office'));
   const [refreshing, setRefreshing] = useState(false);
   const [pendingCred, setPendingCred] = useState(() => consumePendingSavePrompt('office'));
 
@@ -84,6 +84,7 @@ export function OfficeDashboard({ user, onLogout }) {
     try {
       const boot = await apiFetch('/api/bootstrap', { portal: 'office' });
       setData(boot);
+      setCachedBootstrap('office', boot);
       if (manual) notify('Data refreshed from MongoDB!', 'success');
     } catch (err) {
       if (err.status === 401) {

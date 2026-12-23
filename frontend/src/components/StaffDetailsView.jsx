@@ -45,6 +45,7 @@ export function StaffDetailsView({
   const isOwner = role === 'owner';
   const [search, setSearch] = useState('');
   const [branchTab, setBranchTab] = useState(branchFilter === 'ALL' ? 'ALL' : branchFilter);
+  const [targetMonth, setTargetMonth] = useState(() => new Date().toISOString().slice(0, 7)); // YYYY-MM
   const [selectedStaffId, setSelectedStaffId] = useState(null);
   const [profileModal, setProfileModal] = useState(null); // null | { mode: 'add'|'edit', data }
   const [payoutModal, setPayoutModal] = useState(null); // null | staffObj
@@ -60,6 +61,11 @@ export function StaffDetailsView({
     joiningDate: new Date().toISOString().slice(0, 10),
     baseSalary: 15000,
     commissionRateNote: '₹3,500–₹5,000 per tractor',
+    targetYear: String(new Date().getFullYear()),
+    yearlyTargetTractors: 24,
+    yearlyTargetAmount: 18000000,
+    monthlyTargetTractors: 2,
+    monthlyTargetAmount: 1500000,
     notes: '',
   });
 
@@ -99,6 +105,11 @@ export function StaffDetailsView({
         joiningDate: sp.joiningDate || '',
         baseSalary: Number(sp.baseSalary || 0),
         commissionRateNote: sp.commissionRateNote || '',
+        targetYear: sp.targetYear || String(new Date().getFullYear()),
+        yearlyTargetTractors: Number(sp.yearlyTargetTractors || 0),
+        yearlyTargetAmount: Number(sp.yearlyTargetAmount || 0),
+        monthlyTargetTractors: Number(sp.monthlyTargetTractors || 0),
+        monthlyTargetAmount: Number(sp.monthlyTargetAmount || 0),
         notes: sp.notes || '',
         payouts: sp.payouts || [],
         deals: [],
@@ -121,6 +132,11 @@ export function StaffDetailsView({
           joiningDate: '',
           baseSalary: 0,
           commissionRateNote: '',
+          targetYear: String(new Date().getFullYear()),
+          yearlyTargetTractors: 0,
+          yearlyTargetAmount: 0,
+          monthlyTargetTractors: 0,
+          monthlyTargetAmount: 0,
           notes: '',
           payouts: [],
           deals: [],
@@ -150,6 +166,11 @@ export function StaffDetailsView({
           joiningDate: '',
           baseSalary: 12000,
           commissionRateNote: 'Per tractor deal commission',
+          targetYear: String(new Date().getFullYear()),
+          yearlyTargetTractors: 0,
+          yearlyTargetAmount: 0,
+          monthlyTargetTractors: 0,
+          monthlyTargetAmount: 0,
           notes: '',
           payouts: [],
           deals: [],
@@ -160,7 +181,9 @@ export function StaffDetailsView({
       target.deals.push(s);
     });
 
-    // 4. Compute rich per-staff owner analytics
+    const selectedYear = targetMonth.slice(0, 4);
+
+    // 4. Compute rich per-staff owner analytics + live Monthly & Yearly Target progress
     return Array.from(map.values()).map((st) => {
       let totalSalesValue = 0;
       let totalCollected = 0;
@@ -169,6 +192,10 @@ export function StaffDetailsView({
       let dealCommPaid = 0;
       let dealCommPending = 0;
       let exchangeDealsCount = 0;
+      let monthlySoldCount = 0;
+      let monthlySoldValue = 0;
+      let yearlySoldCount = 0;
+      let yearlySoldValue = 0;
 
       const dealRows = st.deals.map((s) => {
         const m = computeDealMetrics(s);
@@ -176,6 +203,16 @@ export function StaffDetailsView({
         totalCollected += m.paid;
         totalCustomerDue += m.due;
         if (s.exchangeTractor) exchangeDealsCount += 1;
+        const saleDate = String(s.date || '');
+        if (saleDate.startsWith(targetMonth)) {
+          monthlySoldCount += 1;
+          monthlySoldValue += m.net;
+        }
+        const tYear = st.targetYear || selectedYear;
+        if (saleDate.startsWith(tYear)) {
+          yearlySoldCount += 1;
+          yearlySoldValue += m.net;
+        }
         const comm = Number(s.salesman?.commissionAmount || 0);
         totalDealComm += comm;
         if (s.salesman?.commissionStatus === 'Paid') dealCommPaid += comm;
@@ -195,6 +232,17 @@ export function StaffDetailsView({
       const totalPayoutsDisbursed = (st.payouts || []).reduce((a, p) => a + Number(p.amount || 0), 0);
       const collectionRate = totalSalesValue > 0 ? Math.round((totalCollected / totalSalesValue) * 100) : 100;
 
+      const monthlyPct = st.monthlyTargetAmount > 0
+        ? Math.min(100, Math.round((monthlySoldValue / st.monthlyTargetAmount) * 100))
+        : st.monthlyTargetTractors > 0
+        ? Math.min(100, Math.round((monthlySoldCount / st.monthlyTargetTractors) * 100))
+        : 0;
+      const yearlyPct = st.yearlyTargetAmount > 0
+        ? Math.min(100, Math.round((yearlySoldValue / st.yearlyTargetAmount) * 100))
+        : st.yearlyTargetTractors > 0
+        ? Math.min(100, Math.round((yearlySoldCount / st.yearlyTargetTractors) * 100))
+        : 0;
+
       return {
         ...st,
         tractorsSold: dealRows.length,
@@ -210,10 +258,16 @@ export function StaffDetailsView({
         commissionPayouts,
         advancesPaid,
         totalPayoutsDisbursed,
+        monthlySoldCount,
+        monthlySoldValue,
+        yearlySoldCount,
+        yearlySoldValue,
+        monthlyPct,
+        yearlyPct,
         dealRows,
       };
     });
-  }, [staffProfiles, staffUsers, sales]);
+  }, [staffProfiles, staffUsers, sales, targetMonth]);
 
   const filteredStaff = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -259,6 +313,11 @@ export function StaffDetailsView({
       joiningDate: new Date().toISOString().slice(0, 10),
       baseSalary: 15000,
       commissionRateNote: '₹3,500–₹5,000 per tractor',
+      targetYear: String(new Date().getFullYear()),
+      yearlyTargetTractors: 24,
+      yearlyTargetAmount: 18000000,
+      monthlyTargetTractors: 2,
+      monthlyTargetAmount: 1500000,
       notes: '',
     });
     setProfileModal({ mode: 'add' });
@@ -276,6 +335,11 @@ export function StaffDetailsView({
       joiningDate: st.joiningDate || new Date().toISOString().slice(0, 10),
       baseSalary: st.baseSalary || 0,
       commissionRateNote: st.commissionRateNote || '',
+      targetYear: st.targetYear || String(new Date().getFullYear()),
+      yearlyTargetTractors: st.yearlyTargetTractors || 0,
+      yearlyTargetAmount: st.yearlyTargetAmount || 0,
+      monthlyTargetTractors: st.monthlyTargetTractors || 0,
+      monthlyTargetAmount: st.monthlyTargetAmount || 0,
       notes: st.notes || '',
     });
     setProfileModal({ mode: 'edit' });
@@ -371,14 +435,25 @@ export function StaffDetailsView({
           ))}
         </div>
 
-        <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search staff name, code, phone or branch..."
-            className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-600"
-          />
+        <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
+            <span>Target Month:</span>
+            <input
+              type="month"
+              value={targetMonth}
+              onChange={(e) => setTargetMonth(e.target.value)}
+              className="bg-transparent text-xs font-bold outline-none"
+            />
+          </label>
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search staff name, code, phone or branch..."
+              className="w-full rounded-lg border border-slate-300 pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-600"
+            />
+          </div>
         </div>
       </Card>
 
@@ -395,18 +470,18 @@ export function StaffDetailsView({
               <tr>
                 <th className="px-4 py-3">Staff / Role / Branch</th>
                 <th className="px-4 py-3 text-center">Tractors Sold</th>
-                <th className="px-4 py-3 text-right">Sales Volume</th>
+                <th className="px-4 py-3">Monthly Target ({targetMonth})</th>
+                <th className="px-4 py-3">Yearly Target</th>
                 <th className="px-4 py-3 text-right">Customer Due</th>
                 <th className="px-4 py-3 text-right">Monthly Salary</th>
                 <th className="px-4 py-3 text-right">Deal Comm (Pending)</th>
-                <th className="px-4 py-3 text-right">Total Paid Out</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
               {staffPage.paginatedItems.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan="7" className="px-4 py-8 text-center text-slate-500">
                     No staff records match your search.
                   </td>
                 </tr>
@@ -435,8 +510,44 @@ export function StaffDetailsView({
                       </td>
                       <td className="px-4 py-3 text-center">
                         <Badge tone={st.tractorsSold > 0 ? 'green' : 'slate'}>{st.tractorsSold} Tractors</Badge>
+                        <div className="mt-0.5 text-[10px] font-semibold text-slate-500">{formatINR(st.totalSalesValue)}</div>
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(st.totalSalesValue)}</td>
+                      <td className="px-4 py-3 min-w-[165px]">
+                        {st.monthlyTargetAmount > 0 || st.monthlyTargetTractors > 0 ? (
+                          <div>
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span className="text-slate-800">{st.monthlySoldCount}/{st.monthlyTargetTractors || '—'} Tr</span>
+                              <span className={st.monthlyPct >= 100 ? 'text-emerald-700' : 'text-sky-700'}>{st.monthlyPct}%</span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div className={`h-full rounded-full ${st.monthlyPct >= 100 ? 'bg-emerald-600' : 'bg-sky-600'}`} style={{ width: `${st.monthlyPct}%` }} />
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-slate-500">
+                              {formatINR(st.monthlySoldValue)} / {formatINR(st.monthlyTargetAmount)}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Not set · {st.monthlySoldCount} sold</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 min-w-[165px]">
+                        {st.yearlyTargetAmount > 0 || st.yearlyTargetTractors > 0 ? (
+                          <div>
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span className="text-slate-800">{st.yearlySoldCount}/{st.yearlyTargetTractors || '—'} Tr ({st.targetYear})</span>
+                              <span className={st.yearlyPct >= 100 ? 'text-emerald-700' : 'text-amber-700'}>{st.yearlyPct}%</span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div className={`h-full rounded-full ${st.yearlyPct >= 100 ? 'bg-emerald-600' : 'bg-amber-500'}`} style={{ width: `${st.yearlyPct}%` }} />
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-slate-500">
+                              {formatINR(st.yearlySoldValue)} / {formatINR(st.yearlyTargetAmount)}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Not set · {st.yearlySoldCount} sold</span>
+                        )}
+                      </td>
                       <td className={`px-4 py-3 text-right font-extrabold ${st.totalCustomerDue > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                         {formatINR(st.totalCustomerDue)}
                       </td>
@@ -447,7 +558,6 @@ export function StaffDetailsView({
                           <div className="text-[10px] font-semibold text-rose-600">Due: {formatINR(st.dealCommPending)}</div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-emerald-700">{formatINR(st.totalPayoutsDisbursed)}</td>
                       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           {onOpenStaff && (
@@ -472,9 +582,9 @@ export function StaffDetailsView({
                             type="button"
                             onClick={() => openEditStaff(st)}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                            title="Edit Staff Profile & Salary"
+                            title="Edit Salary & Yearly/Monthly Targets"
                           >
-                            <Edit3 className="h-3 w-3" /> Edit
+                            <Edit3 className="h-3 w-3" /> Targets / Edit
                           </button>
                         </div>
                       </td>
@@ -716,6 +826,33 @@ export function StaffDetailsView({
             Commission Rule / Terms
             <input value={profileForm.commissionRateNote} onChange={(e) => setProfileForm({ ...profileForm, commissionRateNote: e.target.value })} placeholder="e.g. ₹4,000 per tractor" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </label>
+
+          <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2 text-xs font-extrabold text-emerald-900">
+              Salesman Tractor Targets (Yearly &amp; Monthly — Auto-Updates on Sale)
+            </div>
+            <label className="text-xs font-semibold text-slate-700">
+              Monthly Tractor Target (Units)
+              <input type="number" min="0" value={profileForm.monthlyTargetTractors} onChange={(e) => setProfileForm({ ...profileForm, monthlyTargetTractors: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Monthly Target Value (₹)
+              <input type="number" min="0" value={profileForm.monthlyTargetAmount} onChange={(e) => setProfileForm({ ...profileForm, monthlyTargetAmount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Yearly Tractor Target (Units)
+              <input type="number" min="0" value={profileForm.yearlyTargetTractors} onChange={(e) => setProfileForm({ ...profileForm, yearlyTargetTractors: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Yearly Target Value (₹)
+              <input type="number" min="0" value={profileForm.yearlyTargetAmount} onChange={(e) => setProfileForm({ ...profileForm, yearlyTargetAmount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+              Target Year
+              <input value={profileForm.targetYear} onChange={(e) => setProfileForm({ ...profileForm, targetYear: e.target.value })} placeholder="2026" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" />
+            </label>
+          </div>
+
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
             Owner / Manager Remarks
             <input value={profileForm.notes} onChange={(e) => setProfileForm({ ...profileForm, notes: e.target.value })} placeholder="Performance notes, attendance, target..." className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />

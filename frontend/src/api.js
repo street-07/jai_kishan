@@ -1,5 +1,6 @@
 const OWNER_TOKEN_KEY = 'tractorops_owner_token';
 const OFFICE_TOKEN_KEY = 'tractorops_office_token';
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12-hour automatic session logout
 const DEFAULT_PROD_API_URL = 'https://jai-kishan.onrender.com';
 
 export const API_BASE_URL = (
@@ -7,14 +8,84 @@ export const API_BASE_URL = (
   (import.meta.env.PROD ? DEFAULT_PROD_API_URL : '')
 ).replace(/\/+$/, '');
 
+let logoutHandler = null;
+export function registerLogoutHandler(fn) {
+  logoutHandler = fn;
+}
+
+export function getTokenExpiryMs(token, portal) {
+  if (!token) return 0;
+  try {
+    const parts = String(token).split('.');
+    if (parts.length === 3) {
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (payload?.exp) return Number(payload.exp) * 1000;
+    }
+  } catch {
+    // Fallback to login timestamp below
+  }
+  const loginAt = Number(localStorage.getItem(`tractorops_${portal || 'office'}_login_at`) || 0);
+  return loginAt ? loginAt + SESSION_TTL_MS : 0;
+}
+
+export function isTokenExpired(token, portal) {
+  if (!token) return true;
+  const expMs = getTokenExpiryMs(token, portal);
+  return expMs > 0 && Date.now() >= expMs;
+}
+
 export function getToken(portal) {
-  return localStorage.getItem(portal === 'owner' ? OWNER_TOKEN_KEY : OFFICE_TOKEN_KEY);
+  const key = portal === 'owner' ? OWNER_TOKEN_KEY : OFFICE_TOKEN_KEY;
+  const token = localStorage.getItem(key);
+  if (!token) return null;
+  if (isTokenExpired(token, portal)) {
+    setToken(portal, null);
+    return null;
+  }
+  return token;
 }
 
 export function setToken(portal, token) {
   const key = portal === 'owner' ? OWNER_TOKEN_KEY : OFFICE_TOKEN_KEY;
-  if (token) localStorage.setItem(key, token);
-  else localStorage.removeItem(key);
+  const tsKey = `tractorops_${portal === 'owner' ? 'owner' : 'office'}_login_at`;
+  if (token) {
+    localStorage.setItem(key, token);
+    localStorage.setItem(tsKey, String(Date.now()));
+  } else {
+    localStorage.removeItem(key);
+    localStorage.removeItem(tsKey);
+    try {
+      sessionStorage.removeItem(`tractorops_boot_cache_${portal}`);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+export function getCachedBootstrap(portal) {
+  try {
+    if (!getToken(portal)) return null;
+    const raw = sessionStorage.getItem(`tractorops_boot_cache_${portal}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedBootstrap(portal, data) {
+  try {
+    if (!data) return;
+    sessionStorage.setItem(`tractorops_boot_cache_${portal}`, JSON.stringify(data));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+let warmedUp = false;
+export function warmBackend() {
+  if (warmedUp) return;
+  warmedUp = true;
+  fetch(`${API_BASE_URL}/api/health`).catch(() => {});
 }
 
 // Global Confirmation Hook & Anti-Double-Click In-Flight Mutation Lock
@@ -189,6 +260,10 @@ export async function apiFetch(path, { method = 'GET', body, portal, skipConfirm
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (res.status === 401 && portal) {
+        setToken(portal, null);
+        logoutHandler?.(portal);
+      }
       const err = new Error(data.error || `Request failed (${res.status})`);
       err.status = res.status;
       throw err;
