@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /owner/
+Disallow: /office/
+Disallow: /login
+
+Sitemap: https://jaikisantraders.in/sitemap.xml

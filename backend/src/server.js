@@ -41,6 +41,8 @@ function sanitizeValue(val) {
 const allowedOrigins = new Set([
   'http://localhost:5173',
   'https://jai-kishan-tau.vercel.app',
+  'https://jaikisantraders.in',
+  'https://www.jaikisantraders.in',
   ...(process.env.CLIENT_ORIGIN
     ? process.env.CLIENT_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
     : []),
