@@ -51,7 +51,18 @@ const allowedOrigins = new Set([
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin) || origin.endsWith('.vercel.app')) {
+      console.log('[CORS DEBUG]', {
+        receivedOrigin: origin,
+        isAllowed: allowedOrigins.has(origin),
+        allowedOrigins: [...allowedOrigins],
+      });
+      if (
+        !origin ||
+        allowedOrigins.has(origin) ||
+        origin.endsWith('.vercel.app') ||
+        origin === 'https://jaikisantraders.in' ||
+        origin.endsWith('.jaikisantraders.in')
+      ) {
         return callback(null, true);
       }
       return callback(new Error('Not allowed by CORS'));
