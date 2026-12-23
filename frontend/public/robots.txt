@@ -4,4 +4,4 @@ Disallow: /owner/
 Disallow: /office/
 Disallow: /login
 
-Sitemap: https://jaikisantraders.in/sitemap.xml
+Sitemap: https://www.jaikisantraders.in/sitemap.xml
