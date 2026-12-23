@@ -37,12 +37,14 @@ export function BillsView({
   onSyncOffline,
   onPayBillDue,
   onApproveBill,
+  onApproveDueCollection,
   onDeleteBill,
   onCashRollover,
 }) {
   const isOwner = role === 'owner';
   const isAccountant = role === 'accountant';
   const isPartsManager = role === 'parts_manager';
+  const isStorekeeper = role === 'storekeeper' && branchFilter !== 'ALL';
   const canSeeMinSell = ['owner', 'accountant', 'manager'].includes(role);
   const canRolloverCash = isOwner || isAccountant;
   const canSeeTransferLedger = ['owner', 'accountant', 'manager'].includes(role);
@@ -82,7 +84,7 @@ export function BillsView({
     if (branchFilter !== 'ALL') setOfficeTab(branchFilter);
   }, [branchFilter]);
 
-  const activeBranch = officeTab;
+  const activeBranch = isStorekeeper ? branchFilter : officeTab;
   const selectedBook = billBooks.find((b) => b.id === form.bookId);
   const formBranch = selectedBook?.branch || 'HQ';
   const selectedPart = parts.find((p) => p.sku === form.sku);
@@ -106,7 +108,11 @@ export function BillsView({
     if (payFilter === 'DUE') return status === 'Unpaid' || status === 'Half Paid';
     return status === payFilter;
   });
-  const pendingApprovalBillsCount = branchScopedBills.filter((b) => (b.approvalStatus || 'Pending') === 'Pending').length;
+  const pendingApprovalBillsCount = branchScopedBills.filter(
+    (b) =>
+      (b.approvalStatus || 'Pending') === 'Pending' ||
+      (b.dueCollections || []).some((dc) => dc.approvalStatus === 'Pending')
+  ).length;
 
   // Opening & Closing cash calculation for selected office(s)
   const selectedBranchesList = branches.filter((b) => activeBranch === 'ALL' || b.id === activeBranch);
@@ -128,7 +134,7 @@ export function BillsView({
     0
   );
 
-  const billsPage = usePagination(visibleBills, 10);
+  const billsPage = usePagination(visibleBills, 50);
 
   useEffect(() => {
     billsPage.setPage(1);
@@ -259,13 +265,13 @@ export function BillsView({
             <span className="inline-flex items-center gap-1 px-1 text-xs font-bold text-slate-500">
               <Building2 className="h-3.5 w-3.5" /> Office:
             </span>
-            {[
-              { id: 'ALL', label: 'All 3 Offices' },
-              ...branches.map((b) => ({ id: b.id, label: b.short })),
-            ].map((tab) => (
+            {(isStorekeeper
+              ? branches.map((b) => ({ id: b.id, label: `${b.short} (My Branch)` }))
+              : [{ id: 'ALL', label: 'All 3 Offices' }, ...branches.map((b) => ({ id: b.id, label: b.short }))]
+            ).map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setOfficeTab(tab.id)}
+                onClick={() => !isStorekeeper && setOfficeTab(tab.id)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                   activeBranch === tab.id
                     ? 'bg-slate-900 text-white'
@@ -384,16 +390,16 @@ export function BillsView({
             <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">− Approved Cash Expenses</div>
             <div className="mt-1 text-lg font-extrabold text-amber-900 dark:text-amber-200">{formatINR(approvedCashExpenses)}</div>
           </Card>
-          <Card className="p-3.5 border-slate-900 bg-slate-900 text-white">
+          <div className="rounded-2xl border border-slate-900 bg-slate-900 p-3.5 text-white shadow-sm dark:border-emerald-700/60">
             <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-300">
               <span>Closing Balance (8 PM)</span>
               <Banknote className="h-3.5 w-3.5" />
             </div>
             <div className="mt-1 text-lg font-extrabold text-white">{formatINR(closingAmount)}</div>
-            <div className="mt-0.5 text-[10px] text-slate-400">
+            <div className="mt-0.5 text-[10px] text-slate-300">
               {selectedBranchesList[0]?.lastClosingSyncAt || 'Auto 8:00 PM'}
             </div>
-          </Card>
+          </div>
           <Card className="p-3.5 border-rose-200 bg-rose-50/40 dark:bg-rose-950/30">
             <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">Unpaid / Half-Pay Due</div>
             <div className="mt-1 text-lg font-extrabold text-rose-700 dark:text-rose-200">{formatINR(totalDueReceivable)}</div>
@@ -526,6 +532,41 @@ export function BillsView({
                         {b.approvedBy && (
                           <div className="mt-0.5 text-[10px] text-slate-500">by {b.approvedBy}</div>
                         )}
+                        {(b.dueCollections || []).length > 0 && (
+                          <div className="mt-1.5 space-y-1">
+                            {b.dueCollections.map((dc) => (
+                              <div key={dc.id} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px]">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <Badge tone={dc.approvalStatus === 'Approved' ? 'green' : dc.approvalStatus === 'Rejected' ? 'red' : 'amber'}>
+                                    Due {formatINR(dc.amount)}: {dc.approvalStatus === 'Approved' ? 'Approved' : dc.approvalStatus === 'Rejected' ? 'Rejected' : 'Pending Approval'}
+                                  </Badge>
+                                </div>
+                                <div className="mt-0.5 text-slate-500">
+                                  {dc.date} · {dc.paymentMode}{dc.collectedBy ? ` · ${dc.collectedBy}` : ''}
+                                  {dc.approvedBy ? ` · Appr: ${dc.approvedBy}` : ''}
+                                </div>
+                                {isAccountant && dc.approvalStatus === 'Pending' && (
+                                  <div className="mt-1 flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => onApproveDueCollection?.(b.id, dc.id, 'Approved')}
+                                      className="inline-flex items-center gap-0.5 rounded bg-emerald-600 px-2 py-0.5 font-bold text-white hover:bg-emerald-700"
+                                    >
+                                      <CheckCircle2 className="h-2.5 w-2.5" /> Approve Due
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onApproveDueCollection?.(b.id, dc.id, 'Rejected')}
+                                      className="inline-flex items-center gap-0.5 rounded border border-rose-300 bg-rose-50 px-2 py-0.5 font-bold text-rose-700 hover:bg-rose-100"
+                                    >
+                                      <XCircle className="h-2.5 w-2.5" /> Reject
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       {isOwner && (
                         <td className="px-4 py-3">
@@ -579,9 +620,9 @@ export function BillsView({
                               <Edit3 className="h-3 w-3" /> Edit
                             </button>
                           )}
-                          {isOwner && (
+                          {(isOwner || isAccountant) && onDeleteBill && (
                             <button
-                              onClick={() => onDeleteBill?.(b.id)}
+                              onClick={() => onDeleteBill(b.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Bill"
                             >
@@ -601,7 +642,7 @@ export function BillsView({
           page={billsPage.page}
           totalPages={billsPage.totalPages}
           totalItems={billsPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={billsPage.setPage}
         />
       </Card>
@@ -881,7 +922,12 @@ export function BillsView({
       </Modal>
 
       {/* Collect Due Payment Modal */}
-      <Modal open={!!payTarget} onClose={() => setPayTarget(null)} title={`Collect Due Payment — ${payTarget?.bookId} #${payTarget?.serialNo}`}>
+      <Modal
+        open={!!payTarget}
+        onClose={() => setPayTarget(null)}
+        title={`Collect Due Payment — ${payTarget?.bookId} #${payTarget?.serialNo}`}
+        subtitle="Collected due Accountant approval queue me jayega; Accountant approve karne par hi Paid aur Balance update hoga."
+      >
         {payTarget && (
           <form onSubmit={handleConfirmPayDue} className="space-y-3">
             <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">

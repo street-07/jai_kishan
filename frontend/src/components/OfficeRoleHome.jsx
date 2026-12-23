@@ -158,18 +158,18 @@ export function OfficeRoleHome({
     const p = Number(b.paidAmount ?? b.billedAmount ?? 0);
     return p < Number(b.billedAmount || 0);
   });
-  const dueBillsPage = usePagination(dueBillsList, 10);
+  const dueBillsPage = usePagination(dueBillsList, 50);
   const lowStockList = parts.filter((p) => {
     if (branchScope !== 'ALL') return Number(p.stock?.[branchScope] || 0) <= 3;
     return Number(p.stock?.HQ || 0) <= 8 || Number(p.stock?.B1 || 0) <= 2 || Number(p.stock?.B2 || 0) <= 2;
   });
-  const lowStockPage = usePagination(lowStockList, 10);
+  const lowStockPage = usePagination(lowStockList, 50);
   const quickPartsAll = useMemo(() => {
     const q = quickPartQuery.toLowerCase().trim();
     if (!q) return parts;
     return parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q));
   }, [parts, quickPartQuery]);
-  const quickPartsPage = usePagination(quickPartsAll, 10);
+  const quickPartsPage = usePagination(quickPartsAll, 50);
   const totalTransferNetBalance = branches.reduce(
     (s, b) => s + Math.max(0, Number(b.transferAddedTotal || 0) - Number(b.partsPaidDeducted || 0)),
     0
@@ -377,8 +377,7 @@ export function OfficeRoleHome({
 
       {/* ================== ROLE-SPECIFIC KPI GRID ================== */}
       {role === 'manager' && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile label="Total Tractor Sales" value={formatINR(totalSalesVolume)} sub={`${sales.length} active deals`} icon={Tractor} accent="emerald" onClick={() => onNavigateTab('sales')} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatTile label="Customer Balance Due" value={formatINR(totalCustomerDue)} sub="Follow up installments" icon={CreditCard} accent="rose" onClick={() => onNavigateTab('sales')} />
           <StatTile label="Exchange & Old Stock" value={`${exchangeStockCount} Tractors`} sub="Ready for resale" icon={Repeat} accent="amber" onClick={onOpenOldTractors} />
           <StatTile label="Unread Demo Inquiries" value={unreadInquiries} sub={`${inquiries.length} total website leads`} icon={Bell} accent="sky" />
@@ -656,7 +655,7 @@ export function OfficeRoleHome({
               page={dueBillsPage.page}
               totalPages={dueBillsPage.totalPages}
               totalItems={dueBillsPage.totalItems}
-              pageSize={10}
+              pageSize={50}
               onPageChange={dueBillsPage.setPage}
             />
           </Card>
@@ -720,7 +719,7 @@ export function OfficeRoleHome({
               page={lowStockPage.page}
               totalPages={lowStockPage.totalPages}
               totalItems={lowStockPage.totalItems}
-              pageSize={10}
+              pageSize={50}
               onPageChange={lowStockPage.setPage}
             />
           </Card>
@@ -800,7 +799,7 @@ export function OfficeRoleHome({
               page={quickPartsPage.page}
               totalPages={quickPartsPage.totalPages}
               totalItems={quickPartsPage.totalItems}
-              pageSize={10}
+              pageSize={50}
               onPageChange={quickPartsPage.setPage}
             />
           </Card>

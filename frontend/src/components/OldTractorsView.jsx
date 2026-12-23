@@ -125,7 +125,7 @@ export function OldTractorsView({
     .filter((i) => i.resaleStatus !== 'Sold')
     .reduce((s, i) => s + Number(i.costValue || 0), 0);
 
-  const oldPage = usePagination(combinedList, 10);
+  const oldPage = usePagination(combinedList, 50);
 
   useEffect(() => {
     oldPage.setPage(1);
@@ -342,7 +342,7 @@ export function OldTractorsView({
           page={oldPage.page}
           totalPages={oldPage.totalPages}
           totalItems={oldPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={oldPage.setPage}
         />
       </Card>

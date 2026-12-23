@@ -22,7 +22,7 @@ export function AuditView({ t, role = 'owner', auditLog, branchFilter, onDeleteA
     if (dateTo && d > dateTo) return false;
     return true;
   });
-  const auditPage = usePagination(visible, 10);
+  const auditPage = usePagination(visible, 50);
 
   useEffect(() => {
     auditPage.setPage(1);
@@ -152,7 +152,7 @@ export function AuditView({ t, role = 'owner', auditLog, branchFilter, onDeleteA
           page={auditPage.page}
           totalPages={auditPage.totalPages}
           totalItems={auditPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={auditPage.setPage}
         />
       </Card>

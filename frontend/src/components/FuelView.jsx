@@ -41,7 +41,7 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
     if (dateTo && f.date > dateTo) return false;
     return true;
   });
-  const fuelPage = usePagination(visibleLogs, 10);
+  const fuelPage = usePagination(visibleLogs, 50);
 
   useEffect(() => {
     fuelPage.setPage(1);
@@ -219,7 +219,7 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
                           >
                             <Edit3 className="h-3 w-3" /> Edit
                           </button>
-                          {isOwner && onDeleteFuel && (
+                          {(isOwner || role === 'accountant') && onDeleteFuel && (
                             <button
                               type="button"
                               onClick={() => onDeleteFuel(f.id)}
@@ -242,7 +242,7 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
           page={fuelPage.page}
           totalPages={fuelPage.totalPages}
           totalItems={fuelPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={fuelPage.setPage}
         />
       </Card>

@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Check, MapPin, Phone, Tractor } from 'lucide-react';
+import { AlertTriangle, Bell, Check, MapPin, Phone, Tractor, Trash2 } from 'lucide-react';
 
-export function NotificationsBell({ inquiries = [], userEmail, onMarkRead, darkTheme = false }) {
+export function NotificationsBell({
+  inquiries = [],
+  redFlags = [],
+  userEmail,
+  onMarkRead,
+  onDismissAlert,
+  onOpenAlertTab,
+  darkTheme = false,
+}) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);
 
@@ -24,7 +32,8 @@ export function NotificationsBell({ inquiries = [], userEmail, onMarkRead, darkT
     };
   }, [open]);
 
-  const unreadCount = inquiries.filter((i) => !(i.readBy || []).includes(userEmail)).length;
+  const unreadInquiriesCount = inquiries.filter((i) => !(i.readBy || []).includes(userEmail)).length;
+  const totalBadge = unreadInquiriesCount + redFlags.length;
 
   return (
     <div ref={boxRef} className="relative">
@@ -36,12 +45,12 @@ export function NotificationsBell({ inquiries = [], userEmail, onMarkRead, darkT
             ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white'
             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
         }`}
-        title="Customer Demo & Contact Inquiries"
+        title="Notifications & Showroom Alerts"
       >
         <Bell className="h-4 w-4" />
-        {unreadCount > 0 && (
+        {totalBadge > 0 && (
           <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white shadow">
-            {unreadCount}
+            {totalBadge}
           </span>
         )}
       </button>
@@ -50,18 +59,70 @@ export function NotificationsBell({ inquiries = [], userEmail, onMarkRead, darkT
         <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
             <div>
-              <h4 className="text-xs font-extrabold text-slate-900">Office Notifications & Demo Requests</h4>
-              <p className="text-[11px] text-slate-500">{unreadCount} unread from website Contact Form</p>
+              <h4 className="text-xs font-extrabold text-slate-900">Office Notifications &amp; Alerts</h4>
+              <p className="text-[11px] text-slate-500">
+                {redFlags.length > 0 ? `${redFlags.length} showroom alerts · ` : ''}
+                {unreadInquiriesCount} unread demo leads
+              </p>
             </div>
             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-              {inquiries.length} Total
+              {inquiries.length + redFlags.length} Total
             </span>
           </div>
 
-          <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
-            {inquiries.length === 0 ? (
+          <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+            {redFlags.length > 0 && (
+              <div className="bg-rose-50/50">
+                <div className="px-4 py-2 text-[10px] font-extrabold uppercase tracking-wider text-rose-700 border-b border-rose-100 flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5" /> Specific Showroom Alerts ({redFlags.length})
+                </div>
+                <div className="divide-y divide-rose-100/80">
+                  {redFlags.map((flag, idx) => (
+                    <div
+                      key={flag.key || idx}
+                      className="flex items-start gap-2 px-4 py-2.5 text-xs transition hover:bg-rose-100/60"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          if (flag.tab && onOpenAlertTab) onOpenAlertTab(flag.tab);
+                        }}
+                        className="flex flex-1 min-w-0 items-start gap-2.5 text-left"
+                      >
+                        <span className={`mt-0.5 rounded-full p-1 ${flag.severity === 'critical' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'}`}>
+                          <AlertTriangle className="h-3 w-3" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-rose-800">
+                            <span>{flag.module}</span>
+                            <span>· {flag.branch}</span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] font-semibold text-slate-800 leading-snug">{flag.text}</p>
+                        </div>
+                      </button>
+                      {onDismissAlert && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDismissAlert(flag);
+                          }}
+                          className="shrink-0 rounded-lg border border-rose-200 bg-white p-1.5 text-rose-700 hover:bg-rose-100"
+                          title="Delete Alert"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {inquiries.length === 0 && redFlags.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-slate-500">
-                No customer demo inquiries yet.
+                No notifications or alerts yet.
               </div>
             ) : (
               inquiries.map((inq) => {

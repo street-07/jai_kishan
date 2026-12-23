@@ -190,7 +190,7 @@ export function PartDetailPage({ portal, user }) {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {canEdit ? (
+                    {canEdit && (
                       <button
                         type="button"
                         onClick={() => setEditing((v) => !v)}
@@ -199,8 +199,6 @@ export function PartDetailPage({ portal, user }) {
                         <Edit3 className="h-4 w-4" />
                         {editing ? 'Cancel Editing' : freezeNonPh ? 'Edit PH Counts' : 'Edit Part Details'}
                       </button>
-                    ) : (
-                      <Badge tone="slate" className="py-1.5 px-3">View-Only Permission</Badge>
                     )}
                   </div>
                 </div>

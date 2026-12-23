@@ -19,6 +19,7 @@ function getLocalToday() {
 }
 
 export function InstallmentExpiryView({
+  role,
   branchFilter = 'ALL',
   sales = [],
   installmentReminders = [],
@@ -26,6 +27,7 @@ export function InstallmentExpiryView({
   onUpdateInstallment,
   onDeleteInstallment,
 }) {
+  const canDelete = role !== 'customer_support';
   const today = getLocalToday();
   const [showModal, setShowModal] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
@@ -65,8 +67,8 @@ export function InstallmentExpiryView({
     [scoped, today]
   );
 
-  const expiredPage = usePagination(expiredDueToday, 10);
-  const upcomingPage = usePagination(upcomingList, 10);
+  const expiredPage = usePagination(expiredDueToday, 50);
+  const upcomingPage = usePagination(upcomingList, 50);
 
   const openAdd = () => {
     setEditTarget(null);
@@ -228,13 +230,15 @@ export function InstallmentExpiryView({
                   >
                     <Edit3 className="h-3.5 w-3.5" /> Edit
                   </button>
-                  <button
-                    onClick={() => onDeleteInstallment?.(r.id)}
-                    className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
-                    title="Delete Schedule"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => onDeleteInstallment?.(r.id)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                      title="Delete Schedule"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -244,7 +248,7 @@ export function InstallmentExpiryView({
           page={expiredPage.page}
           totalPages={expiredPage.totalPages}
           totalItems={expiredPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={expiredPage.setPage}
         />
       </Card>
@@ -307,13 +311,15 @@ export function InstallmentExpiryView({
                         >
                           <Edit3 className="h-3 w-3" /> Edit
                         </button>
-                        <button
-                          onClick={() => onDeleteInstallment?.(r.id)}
-                          className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
-                          title="Delete Schedule"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {canDelete && (
+                          <button
+                            onClick={() => onDeleteInstallment?.(r.id)}
+                            className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                            title="Delete Schedule"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -326,7 +332,7 @@ export function InstallmentExpiryView({
           page={upcomingPage.page}
           totalPages={upcomingPage.totalPages}
           totalItems={upcomingPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={upcomingPage.setPage}
         />
       </Card>

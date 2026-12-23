@@ -236,6 +236,21 @@ const manualBillSchema = new mongoose.Schema(
     approvedBy: { type: String, default: '' },
     approvedAt: { type: String, default: '' },
     stockDeducted: { type: Boolean, default: false },
+    dueCollections: {
+      type: [
+        {
+          id: { type: String, required: true },
+          date: { type: String, required: true },
+          amount: { type: Number, required: true },
+          paymentMode: { type: String, default: 'UPI' },
+          collectedBy: { type: String, default: '' },
+          approvalStatus: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' },
+          approvedBy: { type: String, default: '' },
+          approvedAt: { type: String, default: '' },
+        },
+      ],
+      default: [],
+    },
     flags: [String],
   },
   { timestamps: true }
@@ -484,6 +499,7 @@ const staffProfileSchema = new mongoose.Schema(
     monthlyTargetTractors: { type: Number, default: 0 },
     monthlyTargetAmount: { type: Number, default: 0 },
     notes: { type: String, default: '' },
+    hidden: { type: Boolean, default: false },
     payouts: { type: [staffPayoutSchema], default: [] },
   },
   { timestamps: true }

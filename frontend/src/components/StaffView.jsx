@@ -18,7 +18,7 @@ export function StaffView({ users, onCreateUser, onToggleUser, onResetPassword }
     }
     return true;
   });
-  const staffPage = usePagination(filteredUsers, 10);
+  const staffPage = usePagination(filteredUsers, 50);
 
   useEffect(() => {
     staffPage.setPage(1);
@@ -197,7 +197,7 @@ export function StaffView({ users, onCreateUser, onToggleUser, onResetPassword }
           page={staffPage.page}
           totalPages={staffPage.totalPages}
           totalItems={staffPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={staffPage.setPage}
         />
       </Card>

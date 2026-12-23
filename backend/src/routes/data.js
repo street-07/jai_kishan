@@ -205,19 +205,35 @@ router.get('/bootstrap', async (req, res) => {
       canSeeInquiries ? Inquiry.find().sort({ createdAt: -1 }).limit(60) : Promise.resolve([]),
       ['owner', 'manager', 'accountant'].includes(user.role) ? DailyCashSnapshot.find().sort({ createdAt: -1 }).limit(30) : Promise.resolve([]),
       canSeeInstallments ? InstallmentReminder.find(bQuery).sort({ nextInstallmentDate: 1 }) : Promise.resolve([]),
-      isOwner ? DismissedAlert.find() : Promise.resolve([]),
+      ['owner', 'manager'].includes(user.role) ? DismissedAlert.find() : Promise.resolve([]),
       canSeeStaffDetails ? StaffProfile.find().sort({ name: 1 }) : Promise.resolve([]),
       canSeeStaffDetails ? User.find({ role: { $ne: 'owner' } }).select('name email role branch phone active') : Promise.resolve([]),
     ]);
 
-    const dismissedKeys = new Set(dismissedAlerts.map((d) => d.alertKey));
-    const redFlags = isOwner
+    const dismissedKeys = new Set(
+      dismissedAlerts
+        .filter((d) =>
+          user.role === 'manager'
+            ? String(d.alertKey || '').startsWith('mgr::')
+            : !String(d.alertKey || '').startsWith('mgr::')
+        )
+        .map((d) => String(d.alertKey || '').replace(/^mgr::/, ''))
+    );
+    const allRedFlags = ['owner', 'manager'].includes(user.role)
       ? computeRedFlags({ sales: salesRaw, brokers, transfers, manualBills, expenses, jobCards, fuelLogs, dismissedKeys })
       : [];
+    // Manager receives ONLY parts transit (Stock Transfer) alerts — no other alerts
+    const redFlags = user.role === 'manager'
+      ? allRedFlags.filter((f) => f.module === 'Stock Transfer')
+      : allRedFlags;
 
-    // Hide Opening, Closing, Cash & Transfer Balances from Parts Manager & Customer Support
+    // Hide Opening, Closing, Cash & Transfer Balances from Parts Manager & Customer Support;
+    // Branch Storekeeper (B1 / B2) ONLY sees their own branch's Opening & Closing balance!
+    const isBranchStorekeeper = user.role === 'storekeeper' && user.branch !== 'ALL';
     const branches = isPartsManager || isCustomerSupport
       ? branchesRaw.map((b) => ({ id: b.id, name: b.name, short: b.short }))
+      : isBranchStorekeeper
+      ? branchesRaw.filter((b) => b.id === user.branch)
       : branchesRaw;
 
     // Only Owner gets MTD Profit calculation
@@ -276,6 +292,19 @@ router.patch('/inquiries/:id/read', requireRoles('owner', 'manager', 'accountant
     await inq.save();
   }
   return res.json({ inquiry: inq });
+});
+
+router.delete('/inquiries/:id', requireRoles('owner', 'manager', 'accountant', 'customer_support'), async (req, res) => {
+  const inq = await Inquiry.findOne({ id: req.params.id });
+  if (!inq) return res.status(404).json({ error: 'Enquiry notification not found.' });
+  await Inquiry.deleteOne({ id: inq.id });
+  logAudit(req.user, {
+    branch: 'HQ',
+    module: 'Enquiry Notifications',
+    action: `${req.user.role.toUpperCase()} deleted customer enquiry ${inq.id} (${inq.name} · ${inq.phone}).`,
+    severity: 'warning',
+  });
+  return res.json({ deletedId: inq.id });
 });
 
 // ================= DAILY 8 AM OPENING / 8 PM CLOSING CASH ROLLOVER =================
@@ -346,20 +375,21 @@ router.delete('/approvals/:id', requireRoles('owner'), async (req, res) => {
   return res.json({ deletedId: apr.id });
 });
 
-// Admin dismiss / delete Alert feed item
-router.post('/alerts/dismiss', requireRoles('owner'), async (req, res) => {
+// Admin & Manager dismiss / delete Alert feed item (Manager dismissals scoped to Manager inbox)
+router.post('/alerts/dismiss', requireRoles('owner', 'manager'), async (req, res) => {
   const { alertKey, text, branch } = req.body || {};
   if (!alertKey) return res.status(400).json({ error: 'alertKey is required.' });
+  const scopedKey = req.user.role === 'manager' ? `mgr::${alertKey}` : alertKey;
   const ts = nowTimestamp();
   await DismissedAlert.updateOne(
-    { alertKey },
-    { $set: { alertKey, dismissedBy: req.user.name, dismissedAt: ts } },
+    { alertKey: scopedKey },
+    { $set: { alertKey: scopedKey, dismissedBy: req.user.name, dismissedAt: ts } },
     { upsert: true }
   );
   await logAudit(req.user, {
     branch: branch || 'HQ',
     module: 'Fraud Alerts',
-    action: `ADMIN DELETED Alert: "${text || alertKey}".`,
+    action: `${req.user.role === 'owner' ? 'ADMIN' : 'MANAGER'} DELETED Alert: "${text || alertKey}".`,
     severity: 'warning',
   });
   return res.json({ dismissedKey: alertKey });
@@ -504,13 +534,7 @@ router.post('/sales', requireRoles('owner', 'manager', 'accountant'), async (req
 
   return res.status(201).json({
     sale: sanitizeSale(sale, req.user.role),
-    alert: req.user.role === 'owner'
-      ? !insOk
-        ? `RED FLAG! Insurance code ${sale.insuranceCode} mismatch — Gate Pass locked.`
-        : brokerIssues.length > 0
-        ? `Broker payout BLOCKED: ${brokerIssues[0]}`
-        : null
-      : null,
+    alert: null,
   });
 });
 
@@ -1038,7 +1062,7 @@ router.get('/parts/:sku', requireRoles('owner', 'accountant', 'manager'), async 
   });
 });
 
-router.patch('/parts/:sku', requireRoles('owner', 'accountant'), async (req, res) => {
+router.patch('/parts/:sku', requireRoles('owner', 'accountant', 'parts_manager'), async (req, res) => {
   const sku = String(req.params.sku || '').toUpperCase().trim();
   const part = await Part.findOne({ sku });
   if (!part) return res.status(404).json({ error: `Spare part ${sku} not found.` });
@@ -1064,10 +1088,11 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant'), async (req, res
     return res.json({ part: sanitizePart(part, req.user.role) });
   }
 
+  const isOwner = req.user.role === 'owner';
   if (f.name !== undefined) part.name = String(f.name).trim();
   if (f.category !== undefined) part.category = String(f.category).trim();
   if (f.purchaseCost !== undefined) part.purchaseCost = Math.max(0, Number(f.purchaseCost));
-  if (f.minSellingPrice !== undefined) part.minSellingPrice = Math.max(0, Number(f.minSellingPrice));
+  if (isOwner && f.minSellingPrice !== undefined) part.minSellingPrice = Math.max(0, Number(f.minSellingPrice));
   if (f.mrp !== undefined) part.mrp = Math.max(0, Number(f.mrp));
   if (f.highValue !== undefined) part.highValue = Boolean(f.highValue);
   if (f.fastMoving !== undefined) part.fastMoving = Boolean(f.fastMoving);
@@ -1075,15 +1100,32 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant'), async (req, res
   if (f.supplier !== undefined) part.supplier = String(f.supplier || '');
   if (f.partNotes !== undefined) part.partNotes = String(f.partNotes || '');
 
+  const addHQ = Math.max(0, Number(f.addStockHQ || 0));
+  const addB1 = Math.max(0, Number(f.addStockB1 || 0));
+  const addB2 = Math.max(0, Number(f.addStockB2 || 0));
+  const hasIncomingAdd = addHQ > 0 || addB1 > 0 || addB2 > 0;
+
   part.stock = {
-    HQ: f.stockHQ !== undefined ? Math.max(0, Number(f.stockHQ)) : Number(part.stock?.HQ || 0),
-    B1: f.stockB1 !== undefined ? Math.max(0, Number(f.stockB1)) : Number(part.stock?.B1 || 0),
-    B2: f.stockB2 !== undefined ? Math.max(0, Number(f.stockB2)) : Number(part.stock?.B2 || 0),
+    HQ: hasIncomingAdd
+      ? Math.max(0, Number(part.stock?.HQ || 0) + addHQ)
+      : f.stockHQ !== undefined
+      ? Math.max(0, Number(f.stockHQ))
+      : Number(part.stock?.HQ || 0),
+    B1: hasIncomingAdd
+      ? Math.max(0, Number(part.stock?.B1 || 0) + addB1)
+      : f.stockB1 !== undefined
+      ? Math.max(0, Number(f.stockB1))
+      : Number(part.stock?.B1 || 0),
+    B2: hasIncomingAdd
+      ? Math.max(0, Number(part.stock?.B2 || 0) + addB2)
+      : f.stockB2 !== undefined
+      ? Math.max(0, Number(f.stockB2))
+      : Number(part.stock?.B2 || 0),
   };
   part.ph = {
-    HQ: f.phHQ !== undefined ? Math.max(0, Number(f.phHQ)) : Number(part.ph?.HQ ?? part.stock.HQ),
-    B1: f.phB1 !== undefined ? Math.max(0, Number(f.phB1)) : Number(part.ph?.B1 ?? part.stock.B1),
-    B2: f.phB2 !== undefined ? Math.max(0, Number(f.phB2)) : Number(part.ph?.B2 ?? part.stock.B2),
+    HQ: isOwner && f.phHQ !== undefined ? Math.max(0, Number(f.phHQ)) : Number(part.ph?.HQ ?? part.stock.HQ),
+    B1: isOwner && f.phB1 !== undefined ? Math.max(0, Number(f.phB1)) : Number(part.ph?.B1 ?? part.stock.B1),
+    B2: isOwner && f.phB2 !== undefined ? Math.max(0, Number(f.phB2)) : Number(part.ph?.B2 ?? part.stock.B2),
   };
   part.markModified('stock');
   part.markModified('ph');
@@ -1092,7 +1134,7 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant'), async (req, res
   await logAudit(req.user, {
     branch: 'HQ',
     module: 'Parts & Stock',
-    action: `${req.user.role.toUpperCase()} UPDATED Part ${part.sku} (${part.name}): MRP ${formatINR(part.mrp)}, HQ:${part.stock.HQ}/PH:${part.ph.HQ}, B1:${part.stock.B1}/PH:${part.ph.B1}, B2:${part.stock.B2}/PH:${part.ph.B2}.`,
+    action: `${req.user.role.toUpperCase()} UPDATED Part ${part.sku} (${part.name})${hasIncomingAdd ? ` [Added Stock HQ:+${addHQ}, B1:+${addB1}, B2:+${addB2}]` : ''}: MRP ${formatINR(part.mrp)}, HQ:${part.stock.HQ}, B1:${part.stock.B1}, B2:${part.stock.B2}.`,
     severity: 'info',
   });
 
@@ -1492,33 +1534,107 @@ router.patch('/manual-bills/:id/pay', requireRoles('owner', 'accountant', 'manag
   if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && bill.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Cannot collect payment for another branch bill.' });
   }
-  const addPaid = Number(req.body?.amount || 0);
-  if (addPaid <= 0) return res.status(400).json({ error: 'Payment amount must be positive.' });
+  const reqAmt = Number(req.body?.amount || 0);
+  if (reqAmt <= 0) return res.status(400).json({ error: 'Payment amount must be positive.' });
 
-  bill.paidAmount = Math.min(bill.billedAmount, Number(bill.paidAmount || 0) + addPaid);
-  bill.paymentStatus = computePaymentStatus(bill.billedAmount, bill.paidAmount);
-  if (req.body?.paymentMode) bill.paymentMode = req.body.paymentMode;
+  const remainingDue = Math.max(0, Number(bill.billedAmount || 0) - Number(bill.paidAmount || 0));
+  const addPaid = Math.min(remainingDue, reqAmt);
+  if (addPaid <= 0) return res.status(400).json({ error: 'No due amount remaining on this bill.' });
+
+  const coll = {
+    id: `DC-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
+    date: new Date().toISOString().slice(0, 10),
+    amount: addPaid,
+    paymentMode: req.body?.paymentMode || 'UPI',
+    collectedBy: req.user.name,
+    approvalStatus: 'Pending',
+    approvedBy: '',
+    approvedAt: '',
+  };
+  bill.dueCollections = [coll, ...(bill.dueCollections || [])];
+  bill.markModified('dueCollections');
   await bill.save();
 
-  if (bill.approvalStatus === 'Approved' && bill.stockDeducted) {
-    const br = await Branch.findOne({ id: bill.branch });
-    if (br) {
-      br.partsPaidDeducted = Number(br.partsPaidDeducted || 0) + addPaid;
-      await br.save();
-    }
-  }
-  await recalcBranchClosing(bill.branch);
+  await Approval.create({
+    id: `APR-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
+    type: 'Bill Due Collection',
+    branch: bill.branch,
+    requestedBy: req.user.name,
+    amount: addPaid,
+    detail: `Due Collection on ${bill.bookId} #${bill.serialNo} (${bill.customer}) via ${coll.paymentMode}`,
+    status: 'Pending',
+    refId: `${bill.id}:${coll.id}`,
+    date: coll.date,
+  });
 
-  await logAudit(req.user, {
+  logAudit(req.user, {
     branch: bill.branch,
     module: 'Manual Bills',
-    action: `Collected ${formatINR(addPaid)} on ${bill.bookId} #${bill.serialNo} (${bill.customer}) -> Status: ${bill.paymentStatus}.`,
+    action: `Submitted Due Collection ${formatINR(addPaid)} (${coll.paymentMode}) on ${bill.bookId} #${bill.serialNo} (${bill.customer}) — Pending Accountant Approval.`,
     severity: 'info',
   });
-  return res.json({ bill });
+  return res.json({ bill: sanitizeAlertFields(bill, req.user.role), dueCollection: coll });
 });
 
-router.delete('/manual-bills/:id', requireRoles('owner'), async (req, res) => {
+// STRICTLY ACCOUNTANT ONLY: Approve or Reject Collected Bill Due
+router.patch('/manual-bills/:id/due-collections/:collId/approve', requireRoles('accountant'), async (req, res) => {
+  const { decision = 'Approved' } = req.body || {};
+  if (!['Approved', 'Rejected'].includes(decision)) {
+    return res.status(400).json({ error: 'Decision must be Approved or Rejected.' });
+  }
+  const bill = await ManualBill.findOne({ id: req.params.id });
+  if (!bill) return res.status(404).json({ error: 'Bill not found.' });
+
+  const coll = (bill.dueCollections || []).find((c) => c.id === req.params.collId);
+  if (!coll) return res.status(404).json({ error: 'Due collection entry not found.' });
+  if (coll.approvalStatus === decision) {
+    return res.json({ bill: sanitizeAlertFields(bill, req.user.role) });
+  }
+
+  const prevStatus = coll.approvalStatus;
+  coll.approvalStatus = decision;
+  coll.approvedBy = req.user.name;
+  coll.approvedAt = nowTimestamp();
+
+  if (decision === 'Approved' && prevStatus !== 'Approved') {
+    bill.paidAmount = Math.min(Number(bill.billedAmount || 0), Number(bill.paidAmount || 0) + Number(coll.amount || 0));
+    bill.paymentStatus = computePaymentStatus(bill.billedAmount, bill.paidAmount);
+    if (coll.paymentMode) bill.paymentMode = coll.paymentMode;
+
+    if (bill.approvalStatus === 'Approved' && bill.stockDeducted) {
+      const br = await Branch.findOne({ id: bill.branch });
+      if (br) {
+        br.partsPaidDeducted = Number(br.partsPaidDeducted || 0) + Number(coll.amount || 0);
+        await br.save();
+      }
+    }
+  } else if (decision === 'Rejected' && prevStatus === 'Approved') {
+    bill.paidAmount = Math.max(0, Number(bill.paidAmount || 0) - Number(coll.amount || 0));
+    bill.paymentStatus = computePaymentStatus(bill.billedAmount, bill.paidAmount);
+    if (bill.approvalStatus === 'Approved' && bill.stockDeducted) {
+      const br = await Branch.findOne({ id: bill.branch });
+      if (br) {
+        br.partsPaidDeducted = Math.max(0, Number(br.partsPaidDeducted || 0) - Number(coll.amount || 0));
+        await br.save();
+      }
+    }
+  }
+
+  bill.markModified('dueCollections');
+  await bill.save();
+  await Approval.updateMany({ refId: `${bill.id}:${coll.id}` }, { $set: { status: decision } });
+  await recalcBranchClosing(bill.branch);
+
+  logAudit(req.user, {
+    branch: bill.branch,
+    module: 'Manual Bills',
+    action: `Accountant ${decision.toUpperCase()} Due Collection ${formatINR(coll.amount)} on ${bill.bookId} #${bill.serialNo} (${bill.customer}) -> Status: ${bill.paymentStatus}.`,
+    severity: decision === 'Approved' ? 'info' : 'warning',
+  });
+  return res.json({ bill: sanitizeAlertFields(bill, req.user.role) });
+});
+
+router.delete('/manual-bills/:id', requireRoles('owner', 'accountant'), async (req, res) => {
   const bill = await ManualBill.findOne({ id: req.params.id });
   if (!bill) return res.status(404).json({ error: 'Bill not found.' });
 
@@ -1710,7 +1826,7 @@ router.patch('/expenses/:id/approve', requireRoles('accountant'), async (req, re
   return res.json({ expense: sanitizeAlertFields(exp, req.user.role) });
 });
 
-router.delete('/expenses/:id', requireRoles('owner'), async (req, res) => {
+router.delete('/expenses/:id', requireRoles('owner', 'accountant'), async (req, res) => {
   const exp = await Expense.findOne({ id: req.params.id });
   if (!exp) return res.status(404).json({ error: 'Expense not found.' });
 
@@ -2058,7 +2174,7 @@ router.patch('/fuel/:id', requireRoles('owner', 'accountant'), async (req, res) 
   return res.json({ fuelLog: sanitizeAlertFields(log, req.user.role) });
 });
 
-router.delete('/fuel/:id', requireRoles('owner'), async (req, res) => {
+router.delete('/fuel/:id', requireRoles('owner', 'accountant'), async (req, res) => {
   const log = await FuelLog.findOne({ id: req.params.id });
   if (!log) return res.status(404).json({ error: 'Fuel log not found.' });
   await FuelLog.deleteOne({ id: log.id });
@@ -2138,7 +2254,7 @@ router.patch('/installments/:id', requireRoles('owner', 'manager', 'customer_sup
   return res.json({ reminder: doc });
 });
 
-router.delete('/installments/:id', requireRoles('owner', 'manager', 'customer_support'), async (req, res) => {
+router.delete('/installments/:id', requireRoles('owner', 'manager'), async (req, res) => {
   const doc = await InstallmentReminder.findOne({ id: req.params.id });
   if (!doc) return res.status(404).json({ error: 'Installment reminder not found.' });
   await InstallmentReminder.deleteOne({ id: doc.id });
@@ -2177,10 +2293,12 @@ router.post('/staff-details', requireRoles('owner', 'manager'), async (req, res)
       monthlyTargetTractors: Math.max(0, Number(f.monthlyTargetTractors || 0)),
       monthlyTargetAmount: Math.max(0, Number(f.monthlyTargetAmount || 0)),
       notes: String(f.notes || '').trim(),
+      hidden: false,
       payouts: [],
     });
   } else {
     doc.name = name;
+    doc.hidden = false;
     if (f.empCode !== undefined) doc.empCode = String(f.empCode).trim();
     if (f.role !== undefined) doc.role = String(f.role).trim();
     if (f.branch !== undefined) doc.branch = f.branch;
@@ -2250,7 +2368,41 @@ router.post('/staff-details/:id/payout', requireRoles('owner', 'manager'), async
   return res.status(201).json({ staffProfile: doc, payout });
 });
 
-router.delete('/staff-details/:id/payout/:payoutId', requireRoles('owner'), async (req, res) => {
+router.delete('/staff-details/:id', requireRoles('owner', 'manager'), async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const f = req.body || {};
+  const q = req.query || {};
+  const existing = await StaffProfile.findOne({ id });
+
+  if (existing && id.startsWith('STF-')) {
+    await StaffProfile.deleteOne({ id });
+  } else {
+    await StaffProfile.findOneAndUpdate(
+      { id },
+      {
+        $set: {
+          id,
+          name: String(f.name || q.name || existing?.name || id).trim(),
+          empCode: String(f.empCode || q.empCode || existing?.empCode || '').trim(),
+          email: String(f.email || q.email || existing?.email || '').trim().toLowerCase(),
+          hidden: true,
+          payouts: [],
+        },
+      },
+      { upsert: true }
+    );
+  }
+
+  logAudit(req.user, {
+    branch: existing?.branch || 'HQ',
+    module: 'Staff Detail',
+    action: `${req.user.role.toUpperCase()} deleted staff record ${existing?.name || f.name || id} from Staff Detail.`,
+    severity: 'warning',
+  });
+  return res.json({ deletedId: id });
+});
+
+router.delete('/staff-details/:id/payout/:payoutId', requireRoles('owner', 'manager'), async (req, res) => {
   const doc = await StaffProfile.findOne({ id: req.params.id });
   if (!doc) return res.status(404).json({ error: 'Staff profile not found.' });
   doc.payouts = (doc.payouts || []).filter((p) => p.id !== req.params.payoutId);

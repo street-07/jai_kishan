@@ -93,8 +93,8 @@ export function WorkshopView({
     if (dateTo && s.date > dateTo) return false;
     return true;
   });
-  const jobsPage = usePagination(visibleJobs, 10);
-  const scrapPage = usePagination(visibleScrap, 10);
+  const jobsPage = usePagination(visibleJobs, 50);
+  const scrapPage = usePagination(visibleScrap, 50);
 
   useEffect(() => {
     jobsPage.setPage(1);
@@ -366,7 +366,7 @@ export function WorkshopView({
           page={jobsPage.page}
           totalPages={jobsPage.totalPages}
           totalItems={jobsPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={jobsPage.setPage}
         />
       </Card>
@@ -491,7 +491,7 @@ export function WorkshopView({
           page={scrapPage.page}
           totalPages={scrapPage.totalPages}
           totalItems={scrapPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={scrapPage.setPage}
         />
       </Card>

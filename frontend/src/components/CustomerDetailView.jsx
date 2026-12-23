@@ -89,8 +89,8 @@ export function CustomerDetailView({
 
   const payments = sale?.payments || [];
   const reversedComments = [...(sale?.comments || [])].reverse();
-  const paymentsPage = usePagination(payments, 10);
-  const commentsPage = usePagination(reversedComments, 10);
+  const paymentsPage = usePagination(payments, 50);
+  const commentsPage = usePagination(reversedComments, 50);
 
   if (!sale) return null;
   const exchangeDeduction = sale.exchangeTractor ? Number(sale.exchangeDetails?.valuationAmount || 0) : 0;
@@ -586,7 +586,7 @@ export function CustomerDetailView({
               page={commentsPage.page}
               totalPages={commentsPage.totalPages}
               totalItems={commentsPage.totalItems}
-              pageSize={10}
+              pageSize={50}
               onPageChange={commentsPage.setPage}
               className="rounded-xl border"
             />
@@ -751,7 +751,7 @@ export function CustomerDetailView({
           page={paymentsPage.page}
           totalPages={paymentsPage.totalPages}
           totalItems={paymentsPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={paymentsPage.setPage}
         />
       </Card>

@@ -201,21 +201,23 @@ export function SalesView({
     return out;
   }, [filteredSales]);
 
-  const salesPage = usePagination(filteredSales, 10);
-  const reconPage = usePagination(filteredSales, 10);
+  const salesPage = usePagination(filteredSales, 50);
+  const reconPage = usePagination(filteredSales, 50);
 
   useEffect(() => {
     salesPage.setPage(1);
     reconPage.setPage(1);
   }, [branchFilter, appliedSearch, searchInput, dueFilter, exchangeFilter, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.customer || !form.chassisNo) return;
     if (form.brokerId === '__NEW__' && !String(form.brokerName || '').trim()) return;
-    onAddSale(form);
-    setShowAdd(false);
-    setForm({ ...form, customer: '', phone: '', vehicleNo: '', chassisNo: '', brokerName: '', brokerPhone: '', managerComment: '' });
+    const ok = await onAddSale(form);
+    if (ok !== false) {
+      setShowAdd(false);
+      setForm({ ...form, customer: '', phone: '', vehicleNo: '', chassisNo: '', brokerName: '', brokerPhone: '', managerComment: '' });
+    }
   };
 
   return (
@@ -744,7 +746,7 @@ export function SalesView({
               page={salesPage.page}
               totalPages={salesPage.totalPages}
               totalItems={salesPage.totalItems}
-              pageSize={10}
+              pageSize={50}
               onPageChange={salesPage.setPage}
             />
           </Card>
@@ -812,7 +814,7 @@ export function SalesView({
             page={reconPage.page}
             totalPages={reconPage.totalPages}
             totalItems={reconPage.totalItems}
-            pageSize={10}
+            pageSize={50}
             onPageChange={reconPage.setPage}
           />
         </Card>

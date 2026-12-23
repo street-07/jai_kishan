@@ -52,7 +52,7 @@ export function ExpensesView({
     if (dateTo && e.date > dateTo) return false;
     return true;
   });
-  const expPage = usePagination(visibleExpenses, 10);
+  const expPage = usePagination(visibleExpenses, 50);
 
   useEffect(() => {
     expPage.setPage(1);
@@ -261,10 +261,10 @@ export function ExpensesView({
                         >
                           <Edit3 className="h-3 w-3" /> Edit
                         </button>
-                        {isOwner && (
+                        {(isOwner || isAccountant) && onDeleteExpense && (
                           <div className="border-l border-slate-200 pl-1.5">
                             <button
-                              onClick={() => onDeleteExpense?.(e.id)}
+                              onClick={() => onDeleteExpense(e.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Expense"
                             >
@@ -284,7 +284,7 @@ export function ExpensesView({
           page={expPage.page}
           totalPages={expPage.totalPages}
           totalItems={expPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={expPage.setPage}
         />
       </Card>

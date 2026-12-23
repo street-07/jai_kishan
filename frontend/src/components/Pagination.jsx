@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
-export const DEFAULT_PAGE_SIZE = 10;
+export const DEFAULT_PAGE_SIZE = 50;
 
 export function usePagination(items = [], pageSize = DEFAULT_PAGE_SIZE) {
   const [page, setPage] = useState(1);

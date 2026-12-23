@@ -52,8 +52,8 @@ export function DashboardView({
     (f) => branchFilter === 'ALL' || f.branch === branchFilter
   );
 
-  const approvalsPage = usePagination(pendingApprovals, 10);
-  const flagsPage = usePagination(filteredFlags, 10);
+  const approvalsPage = usePagination(pendingApprovals, 50);
+  const flagsPage = usePagination(filteredFlags, 50);
 
   const branchExpenseData = branches
     .filter((b) => branchFilter === 'ALL' || b.id === branchFilter)
@@ -244,7 +244,7 @@ export function DashboardView({
             page={approvalsPage.page}
             totalPages={approvalsPage.totalPages}
             totalItems={approvalsPage.totalItems}
-            pageSize={10}
+            pageSize={50}
             onPageChange={approvalsPage.setPage}
           />
         </Card>
@@ -298,7 +298,7 @@ export function DashboardView({
             page={flagsPage.page}
             totalPages={flagsPage.totalPages}
             totalItems={flagsPage.totalItems}
-            pageSize={10}
+            pageSize={50}
             onPageChange={flagsPage.setPage}
           />
         </Card>

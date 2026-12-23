@@ -89,12 +89,15 @@ export function warmBackend() {
 }
 
 // Global Confirmation Hook & Anti-Double-Click In-Flight Mutation Lock
-let confirmHandler = null;
+// Stored on globalThis so Vite HMR reloads of api.js never drop the mounted dialog handler.
+const GLOBAL_CONFIRM_KEY = '__tractoropsConfirmHandler';
 const inFlightMutations = new Map();
 const recentMutations = new Map();
 
 export function registerConfirmHandler(fn) {
-  confirmHandler = fn;
+  if (typeof globalThis !== 'undefined') {
+    globalThis[GLOBAL_CONFIRM_KEY] = fn || null;
+  }
 }
 
 function shouldConfirmMutation(method, path) {
@@ -125,6 +128,9 @@ function describeMutation(method, path, body) {
     lines.push(`Amount: ₹${Number(body?.amount || 0).toLocaleString('en-IN')} (${body?.mode || 'Payment'})`);
     if (body?.date) lines.push(`Date: ${body.date}`);
     if (body?.note) lines.push(`Note: ${body.note}`);
+  } else if (path.includes('/manual-bills') && path.includes('/due-collections/') && path.endsWith('/approve')) {
+    title = 'Confirm Accountant Due Collection Approval';
+    lines.push(`Decision: ${body?.decision || 'Approve'} Collected Bill Due`);
   } else if (path.includes('/manual-bills') && path.endsWith('/approve')) {
     title = 'Confirm Office Bill Approval';
     lines.push(`Decision: ${body?.decision || 'Approve'} Office Bill`);
@@ -145,16 +151,37 @@ function describeMutation(method, path, body) {
     if (body?.amount !== undefined) lines.push(`Amount: ₹${Number(body.amount).toLocaleString('en-IN')}`);
     if (body?.note) lines.push(`Note: ${body.note}`);
   } else if (path.startsWith('/api/parts')) {
-    title = isDelete ? 'Confirm Delete Spare Part' : method === 'PATCH' ? 'Confirm Update Spare Part / PH' : 'Confirm Add Spare Part';
+    title = isDelete ? 'Confirm Delete Spare Part' : method === 'PATCH' ? 'Confirm Update Spare Part / Stock' : 'Confirm Add Spare Part';
     if (body?.name) lines.push(`Part: ${body.name}`);
     if (body?.mrp !== undefined) lines.push(`MRP: ₹${Number(body.mrp).toLocaleString('en-IN')}`);
+    if (body?.purchaseCost !== undefined) lines.push(`Purchase Cost: ₹${Number(body.purchaseCost).toLocaleString('en-IN')}`);
+    if (Number(body?.addStockHQ || 0) > 0 || Number(body?.addStockB1 || 0) > 0 || Number(body?.addStockB2 || 0) > 0) {
+      lines.push(`Add Stock -> HQ: +${body?.addStockHQ || 0}, B1: +${body?.addStockB1 || 0}, B2: +${body?.addStockB2 || 0}`);
+    } else if (body?.stockHQ !== undefined || body?.stockB1 !== undefined || body?.stockB2 !== undefined) {
+      lines.push(`Stock -> HQ: ${body?.stockHQ ?? '—'}, B1: ${body?.stockB1 ?? '—'}, B2: ${body?.stockB2 ?? '—'}`);
+    }
     if (body?.phHQ !== undefined || body?.phB1 !== undefined || body?.phB2 !== undefined) {
       lines.push(`PH Counts -> HQ: ${body?.phHQ ?? '—'}, B1: ${body?.phB1 ?? '—'}, B2: ${body?.phB2 ?? '—'}`);
     }
   } else if (path.startsWith('/api/staff-details')) {
-    title = isDelete ? 'Confirm Delete Staff Payout' : path.includes('/payout') ? 'Confirm Staff Payout' : 'Confirm Save Staff Detail';
-    if (body?.name) lines.push(`Staff: ${body.name} (Salary: ₹${Number(body.baseSalary || 0).toLocaleString('en-IN')})`);
+    title = isDelete ? (path.includes('/payout/') ? 'Confirm Delete Staff Payout' : 'Confirm Delete Staff Record') : path.includes('/payout') ? 'Confirm Staff Payout' : 'Confirm Save Staff Detail';
+    if (body?.name) lines.push(`Staff: ${body.name}${!isDelete ? ` (Salary: ₹${Number(body.baseSalary || 0).toLocaleString('en-IN')})` : ''}`);
+    if (Number(body?.monthlyTargetTractors || 0) > 0 || Number(body?.yearlyTargetTractors || 0) > 0) {
+      lines.push(`Targets -> Monthly: ${body?.monthlyTargetTractors || 0} Tr (₹${Number(body?.monthlyTargetAmount || 0).toLocaleString('en-IN')}), Yearly: ${body?.yearlyTargetTractors || 0} Tr (₹${Number(body?.yearlyTargetAmount || 0).toLocaleString('en-IN')})`);
+    }
     if (body?.type && body?.amount !== undefined) lines.push(`${body.type}: ₹${Number(body.amount).toLocaleString('en-IN')} (${body.mode || ''})`);
+  } else if (path.startsWith('/api/inquiries') && isDelete) {
+    title = 'Confirm Delete Customer Enquiry';
+    lines.push('Selected customer enquiry record permanently delete ho jayegi.');
+  } else if (path.startsWith('/api/sales/') && path.endsWith('/gate-pass')) {
+    title = 'Confirm Issue Delivery Gate Pass';
+    lines.push('Tractor delivery gate pass issue hoga.');
+  } else if (path.startsWith('/api/sales/') && path.endsWith('/fix-insurance')) {
+    title = 'Confirm Fix Insurance MISP Code';
+    lines.push('Insurance MISP code showroom code me update hoga.');
+  } else if (path === '/api/sales/reconcile-bank') {
+    title = 'Confirm Bank Credit Reconciliation';
+    lines.push('F&I and OEM bank payouts reconcile honge.');
   } else if (path.startsWith('/api/sales/') && path.endsWith('/details')) {
     title = 'Confirm Update Customer / Deal Details';
     if (body?.customerProfile?.customer) lines.push(`Customer: ${body.customerProfile.customer}`);
@@ -241,9 +268,15 @@ export async function apiFetch(path, { method = 'GET', body, portal, skipConfirm
   }
 
   // Layer 2: Global Confirmation Popup ("OK / Cancel" with change details)
-  if (!skipConfirm && confirmHandler && shouldConfirmMutation(upperMethod, path)) {
+  // Always enforces confirmation for every portal mutation even if custom dialog handler isn't attached yet.
+  if (!skipConfirm && shouldConfirmMutation(upperMethod, path)) {
     const details = describeMutation(upperMethod, path, body);
-    const confirmed = await confirmHandler(details);
+    const activeConfirm = typeof globalThis !== 'undefined' ? globalThis[GLOBAL_CONFIRM_KEY] : null;
+    const confirmed = activeConfirm
+      ? await activeConfirm(details)
+      : typeof window !== 'undefined'
+      ? window.confirm(`${details.title}\n\n${details.summaryLines.join('\n')}\n\nPress OK to confirm or Cancel to abort.`)
+      : true;
     if (!confirmed) {
       const cancelErr = new Error('Action cancelled.');
       cancelErr.isCancelled = true;

@@ -322,9 +322,9 @@ export function StaffDetailPage({ portal, user }) {
     return list;
   }, [staff, dealFilter, dealSearch]);
 
-  const dealsPage = usePagination(filteredDeals, 10);
-  const brokersPage = usePagination(staff?.registeredBrokers || [], 10);
-  const payoutsPage = usePagination(staff?.payouts || [], 10);
+  const dealsPage = usePagination(filteredDeals, 50);
+  const brokersPage = usePagination(staff?.registeredBrokers || [], 50);
+  const payoutsPage = usePagination(staff?.payouts || [], 50);
 
   useEffect(() => {
     dealsPage.setPage(1);
@@ -864,7 +864,7 @@ export function StaffDetailPage({ portal, user }) {
                     page={dealsPage.page}
                     totalPages={dealsPage.totalPages}
                     totalItems={dealsPage.totalItems}
-                    pageSize={10}
+                    pageSize={50}
                     onPageChange={dealsPage.setPage}
                   />
                 </Card>
@@ -986,7 +986,7 @@ export function StaffDetailPage({ portal, user }) {
                     page={brokersPage.page}
                     totalPages={brokersPage.totalPages}
                     totalItems={brokersPage.totalItems}
-                    pageSize={10}
+                    pageSize={50}
                     onPageChange={brokersPage.setPage}
                   />
                 </Card>
@@ -1038,7 +1038,7 @@ export function StaffDetailPage({ portal, user }) {
                           </div>
                           <div className="flex items-center gap-2.5">
                             <span className="text-sm font-extrabold text-slate-900">{formatINR(p.amount)}</span>
-                            {isOwner && (
+                            {canAccess && (
                               <button
                                 type="button"
                                 onClick={() => handleDeletePayout(p.id)}
@@ -1057,7 +1057,7 @@ export function StaffDetailPage({ portal, user }) {
                     page={payoutsPage.page}
                     totalPages={payoutsPage.totalPages}
                     totalItems={payoutsPage.totalItems}
-                    pageSize={10}
+                    pageSize={50}
                     onPageChange={payoutsPage.setPage}
                   />
                 </Card>

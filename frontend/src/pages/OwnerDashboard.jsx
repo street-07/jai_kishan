@@ -132,10 +132,9 @@ export function OwnerDashboard({ user, onLogout }) {
 
   const handleAction = async (fn, successMsg, includeUsers = false) => {
     try {
-      const res = await fn();
+      await fn();
       await refresh(false, includeUsers);
-      if (res?.alert) notify(res.alert, 'error');
-      else if (successMsg) notify(successMsg, 'success');
+      if (successMsg) notify(successMsg, 'success');
       return true;
     } catch (err) {
       if (err?.isCancelled) return false;
@@ -429,6 +428,7 @@ export function OwnerDashboard({ user, onLogout }) {
               onDispatchTransfer={(form) => handleAction(() => apiFetch('/api/transfers', { method: 'POST', portal: 'owner', body: form }), 'Dispatched & locked In-Transit!')}
               onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'owner', body: { qtyReceived } }), 'Arrival count verified!')}
               onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'owner', body: form }), 'New spare part added to MongoDB!')}
+              onEditPart={(sku, form) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { method: 'PATCH', portal: 'owner', body: form }), `Spare part ${sku} updated!`)}
               onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'owner' }), 'Spare part deleted!')}
               onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'owner' }), 'Stock transfer deleted!')}
               onOpenPart={(sku) => navigate(`/owner/parts/${sku}`)}
@@ -448,13 +448,14 @@ export function OwnerDashboard({ user, onLogout }) {
               onAddManualBill={(form) => handleAction(() => apiFetch('/api/manual-bills', { method: 'POST', portal: 'owner', body: form }), 'Bill saved (stock deducts on Accountant approval)!')}
               onEditBill={(id, form) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Bill updated & logged in Audit Log!')}
               onSyncOffline={() => handleAction(() => apiFetch('/api/manual-bills/sync', { method: 'POST', portal: 'owner' }), 'Synced offline bills!')}
-              onPayBillDue={(id, amount, paymentMode) => handleAction(() => apiFetch(`/api/manual-bills/${id}/pay`, { method: 'PATCH', portal: 'owner', body: { amount, paymentMode } }), 'Bill payment collected!')}
+              onPayBillDue={(id, amount, paymentMode) => handleAction(() => apiFetch(`/api/manual-bills/${id}/pay`, { method: 'PATCH', portal: 'owner', body: { amount, paymentMode } }), 'Due collection submitted for Accountant approval!')}
               onDeleteBill={(id) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'DELETE', portal: 'owner' }), 'Bill deleted!')}
               onCashRollover={(mode) => handleAction(() => apiFetch('/api/cash/rollover', { method: 'POST', portal: 'owner', body: { mode } }), mode === 'opening_8am' ? '8:00 AM Opening Balance updated!' : '8:00 PM Closing Balance locked!')}
             />
           )}
           {activeTab === 'installments' && (
             <InstallmentExpiryView
+              role="owner"
               branchFilter={branchFilter}
               sales={data.sales}
               installmentReminders={data.installmentReminders || []}
@@ -472,6 +473,7 @@ export function OwnerDashboard({ user, onLogout }) {
               staffUsers={data.staffUsers || []}
               onSaveStaffProfile={(form) => handleAction(() => apiFetch('/api/staff-details', { method: 'POST', portal: 'owner', body: form }), 'Staff detail & salary saved!')}
               onAddStaffPayout={(id, form) => handleAction(() => apiFetch(`/api/staff-details/${id}/payout`, { method: 'POST', portal: 'owner', body: form }), 'Staff payout recorded!')}
+              onDeleteStaff={(st) => handleAction(() => apiFetch(`/api/staff-details/${encodeURIComponent(st.id)}`, { method: 'DELETE', portal: 'owner', body: { name: st.name, empCode: st.empCode, email: st.email } }), `Staff record ${st.name} deleted!`)}
               onDeleteStaffPayout={(id, payoutId) => handleAction(() => apiFetch(`/api/staff-details/${id}/payout/${payoutId}`, { method: 'DELETE', portal: 'owner' }), 'Payout deleted!')}
               onOpenCustomer={(id) => navigate(`/owner/sales/${id}`)}
               onOpenStaff={(staffId) => navigate(`/owner/staff/${encodeURIComponent(staffId)}`)}

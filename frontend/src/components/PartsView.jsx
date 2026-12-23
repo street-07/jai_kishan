@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   ArrowUpRight,
   CheckCircle2,
+  Edit3,
   PackageCheck,
   Plus,
   Search,
@@ -29,12 +30,15 @@ export function PartsView({
   onDispatchTransfer,
   onReceiveTransfer,
   onAddPart,
+  onEditPart,
   onDeletePart,
   onDeleteTransfer,
   onOpenPart,
 }) {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAddPart, setShowAddPart] = useState(false);
+  const [editPartTarget, setEditPartTarget] = useState(null);
+  const [editPartForm, setEditPartForm] = useState({});
   const [receiveTarget, setReceiveTarget] = useState(null);
   const [receiveQty, setReceiveQty] = useState(0);
   const [cycleAudit, setCycleAudit] = useState([]);
@@ -72,6 +76,7 @@ export function PartsView({
   const canSeeMinSell = ['owner', 'accountant', 'manager'].includes(role);
   const canViewPartDetail = ['owner', 'accountant', 'manager'].includes(role);
   const canAddPart = ['owner', 'accountant', 'parts_manager'].includes(role);
+  const canEditPart = ['owner', 'parts_manager'].includes(role);
   const canDeleteParts = ['owner', 'parts_manager'].includes(role);
 
   const filteredParts = useMemo(() => {
@@ -93,8 +98,8 @@ export function PartsView({
     return transfers.filter((tr) => tr.status === transferFilter);
   }, [transfers, transferFilter]);
 
-  const partsPage = usePagination(filteredParts, 10);
-  const transfersPage = usePagination(filteredTransfers, 10);
+  const partsPage = usePagination(filteredParts, 50);
+  const transfersPage = usePagination(filteredTransfers, 50);
 
   useEffect(() => {
     partsPage.setPage(1);
@@ -140,6 +145,45 @@ export function PartsView({
         highValue: false,
       });
     }
+  };
+
+  const openEditPart = (p) => {
+    setEditPartTarget(p);
+    setEditPartForm({
+      name: p.name || '',
+      category: p.category || 'General',
+      purchaseCost: p.purchaseCost ?? 0,
+      minSellingPrice: p.minSellingPrice ?? 0,
+      mrp: p.mrp ?? 0,
+      addStockHQ: 0,
+      addStockB1: 0,
+      addStockB2: 0,
+      location: p.location || '',
+      supplier: p.supplier || '',
+      highValue: Boolean(p.highValue),
+    });
+  };
+
+  const handleSaveEditPart = async (e) => {
+    e.preventDefault();
+    if (!editPartTarget) return;
+    const payload = {
+      name: editPartForm.name,
+      category: editPartForm.category,
+      mrp: Number(editPartForm.mrp || 0),
+      purchaseCost: Number(editPartForm.purchaseCost || 0),
+      addStockHQ: Number(editPartForm.addStockHQ || 0),
+      addStockB1: Number(editPartForm.addStockB1 || 0),
+      addStockB2: Number(editPartForm.addStockB2 || 0),
+      location: editPartForm.location,
+      supplier: editPartForm.supplier,
+      highValue: Boolean(editPartForm.highValue),
+    };
+    if (isOwner) {
+      payload.minSellingPrice = Number(editPartForm.minSellingPrice || 0);
+    }
+    const ok = await onEditPart?.(editPartTarget.sku, payload);
+    if (ok !== false) setEditPartTarget(null);
   };
 
   const openReceive = (tr) => {
@@ -291,7 +335,7 @@ export function PartsView({
                     <th className="px-2 py-3 text-center">Branch 2</th>
                     {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
                     <th className="px-2.5 py-3 text-center">In-Transit</th>
-                    {canDeleteParts && <th className="px-3 py-3 text-right">Delete</th>}
+                    {(canEditPart || canDeleteParts) && <th className="px-3 py-3 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -344,15 +388,29 @@ export function PartsView({
                           <td className="px-2.5 py-3 text-center">
                             {inTrans > 0 ? <Badge tone="blue">{inTrans} moving</Badge> : <span className="text-slate-300">—</span>}
                           </td>
-                          {canDeleteParts && (
+                          {(canEditPart || canDeleteParts) && (
                             <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                              <button
-                                onClick={() => onDeletePart?.(p.sku)}
-                                className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
-                                title="Delete Part"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {canEditPart && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditPart(p)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                                    title="Update Stock & Price"
+                                  >
+                                    <Edit3 className="h-3 w-3" /> Edit / Stock
+                                  </button>
+                                )}
+                                {canDeleteParts && (
+                                  <button
+                                    onClick={() => onDeletePart?.(p.sku)}
+                                    className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                                    title="Delete Part"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -366,7 +424,7 @@ export function PartsView({
               page={partsPage.page}
               totalPages={partsPage.totalPages}
               totalItems={partsPage.totalItems}
-              pageSize={10}
+              pageSize={50}
               onPageChange={partsPage.setPage}
             />
           </Card>
@@ -444,7 +502,7 @@ export function PartsView({
             page={transfersPage.page}
             totalPages={transfersPage.totalPages}
             totalItems={transfersPage.totalItems}
-            pageSize={10}
+            pageSize={50}
             onPageChange={transfersPage.setPage}
           />
         </Card>
@@ -633,6 +691,148 @@ export function PartsView({
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setReceiveTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
               <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Confirm Verification</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit / Add Company Stock & Price Modal (Parts Manager & Admin) */}
+      <Modal
+        open={!!editPartTarget}
+        onClose={() => setEditPartTarget(null)}
+        title={`Update Stock & Price — ${editPartTarget?.sku || ''}`}
+        subtitle="Company se aaya naya stock add karein aur part ki price/MRP details update karein."
+      >
+        {editPartTarget && (
+          <form onSubmit={handleSaveEditPart} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+              Spare Part Name *
+              <input
+                required
+                value={editPartForm.name}
+                onChange={(e) => setEditPartForm({ ...editPartForm, name: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Category
+              <select
+                value={editPartForm.category}
+                onChange={(e) => setEditPartForm({ ...editPartForm, category: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option>General</option>
+                <option>Transmission</option>
+                <option>Electrical</option>
+                <option>Lubricants</option>
+                <option>Fuel System</option>
+                <option>Hydraulics</option>
+                <option>Filters</option>
+                <option>Implements</option>
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              MRP (₹) *
+              <input
+                type="number"
+                min="0"
+                required
+                value={editPartForm.mrp}
+                onChange={(e) => setEditPartForm({ ...editPartForm, mrp: Number(e.target.value) })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Purchase Cost (₹)
+              <input
+                type="number"
+                min="0"
+                value={editPartForm.purchaseCost}
+                onChange={(e) => setEditPartForm({ ...editPartForm, purchaseCost: Number(e.target.value) })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+            {isOwner && (
+              <label className="text-xs font-medium text-slate-700">
+                Min Selling Price (₹)
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.minSellingPrice}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, minSellingPrice: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                />
+              </label>
+            )}
+            <label className="text-xs font-medium text-slate-700">
+              Supplier
+              <input
+                value={editPartForm.supplier}
+                onChange={(e) => setEditPartForm({ ...editPartForm, supplier: e.target.value })}
+                placeholder="John Deere OEM"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Bin / Rack Location
+              <input
+                value={editPartForm.location}
+                onChange={(e) => setEditPartForm({ ...editPartForm, location: e.target.value })}
+                placeholder="Main Rack"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+
+            <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-3 text-xs font-extrabold text-emerald-900">
+                + Add New Incoming Company Stock (Current stock me add hoga)
+              </div>
+              <label className="text-xs font-semibold text-slate-700">
+                Main HQ (+ Add)
+                <div className="text-[10px] text-slate-500">
+                  Current: {editPartTarget.stock?.HQ || 0} → New: {(editPartTarget.stock?.HQ || 0) + Number(editPartForm.addStockHQ || 0)}
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.addStockHQ}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, addStockHQ: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Branch 1 (+ Add)
+                <div className="text-[10px] text-slate-500">
+                  Current: {editPartTarget.stock?.B1 || 0} → New: {(editPartTarget.stock?.B1 || 0) + Number(editPartForm.addStockB1 || 0)}
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.addStockB1}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, addStockB1: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Branch 2 (+ Add)
+                <div className="text-[10px] text-slate-500">
+                  Current: {editPartTarget.stock?.B2 || 0} → New: {(editPartTarget.stock?.B2 || 0) + Number(editPartForm.addStockB2 || 0)}
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.addStockB2}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, addStockB2: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                />
+              </label>
+            </div>
+
+            <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditPartTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800">
+                Update Part &amp; Stock
+              </button>
             </div>
           </form>
         )}

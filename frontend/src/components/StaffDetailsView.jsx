@@ -38,6 +38,7 @@ export function StaffDetailsView({
   staffUsers = [],
   onSaveStaffProfile,
   onAddStaffPayout,
+  onDeleteStaff,
   onDeleteStaffPayout,
   onOpenCustomer,
   onOpenStaff,
@@ -91,8 +92,14 @@ export function StaffDetailsView({
       return `name:${String(name || '').toLowerCase().replace(/\([^)]*\)/g, '').trim()}`;
     };
 
-    // 1. Seed from saved StaffProfile documents
+    const hiddenIds = new Set(staffProfiles.filter((sp) => sp.hidden).map((sp) => sp.id));
+    const hiddenKeys = new Set(
+      staffProfiles.filter((sp) => sp.hidden).map((sp) => makeKey(sp.name, sp.empCode, sp.email))
+    );
+
+    // 1. Seed from saved StaffProfile documents (skip hidden/deleted)
     staffProfiles.forEach((sp) => {
+      if (sp.hidden) return;
       const k = makeKey(sp.name, sp.empCode, sp.email);
       map.set(k, {
         id: sp.id,
@@ -120,6 +127,8 @@ export function StaffDetailsView({
     staffUsers.forEach((u) => {
       const cleanName = String(u.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
       const k = makeKey(cleanName, '', u.email);
+      const usrId = `USR-${u._id || u.email}`;
+      if (hiddenIds.has(usrId) || hiddenKeys.has(k)) return;
       if (!map.has(k)) {
         map.set(k, {
           id: `USR-${u._id || u.email}`,
@@ -154,6 +163,8 @@ export function StaffDetailsView({
       const smName = String(sm.name || '').trim();
       if (!smName) return;
       const k = makeKey(smName, sm.empCode, '');
+      const smId = sm.empCode ? `SM-${sm.empCode}` : `SM-${smName.replace(/\s+/g, '-').toUpperCase()}`;
+      if (hiddenIds.has(smId) || hiddenKeys.has(k)) return;
       if (!map.has(k)) {
         map.set(k, {
           id: sm.empCode ? `SM-${sm.empCode}` : `SM-${smName.replace(/\s+/g, '-').toUpperCase()}`,
@@ -278,7 +289,7 @@ export function StaffDetailsView({
     });
   }, [staffDirectory, branchTab, search]);
 
-  const staffPage = usePagination(filteredStaff, 10);
+  const staffPage = usePagination(filteredStaff, 50);
 
   useEffect(() => {
     staffPage.setPage(1);
@@ -578,14 +589,16 @@ export function StaffDetailsView({
                           >
                             <Plus className="h-3 w-3" /> Salary / Comm
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openEditStaff(st)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                            title="Edit Salary & Yearly/Monthly Targets"
-                          >
-                            <Edit3 className="h-3 w-3" /> Targets / Edit
-                          </button>
+                          {onDeleteStaff && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteStaff(st)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                              title="Delete Staff Record"
+                            >
+                              <Trash2 className="h-3 w-3" /> Delete
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -599,7 +612,7 @@ export function StaffDetailsView({
           page={staffPage.page}
           totalPages={staffPage.totalPages}
           totalItems={staffPage.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={staffPage.setPage}
         />
       </Card>
@@ -747,7 +760,7 @@ export function StaffDetailsView({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="font-extrabold text-slate-900">{formatINR(p.amount)}</span>
-                        {isOwner && onDeleteStaffPayout && (
+                        {(isOwner || role === 'manager') && onDeleteStaffPayout && (
                           <button
                             type="button"
                             onClick={() => onDeleteStaffPayout(activeStaff.id, p.id)}

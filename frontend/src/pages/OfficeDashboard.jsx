@@ -156,7 +156,11 @@ export function OfficeDashboard({ user, onLogout }) {
   ).length;
   const inTransitCount = data.transfers.filter((tr) => tr.status === 'In-Transit' && (branchScope === 'ALL' || tr.to === branchScope)).length;
   const pendingBillsCount = user?.role === 'accountant'
-    ? data.manualBills.filter((b) => (b.approvalStatus || 'Approved') === 'Pending').length
+    ? data.manualBills.filter(
+        (b) =>
+          (b.approvalStatus || 'Approved') === 'Pending' ||
+          (b.dueCollections || []).some((dc) => dc.approvalStatus === 'Pending')
+      ).length
     : 0;
   const pendingExpensesCount = user?.role === 'accountant'
     ? data.expenses.filter((e) => e.status === 'Pending').length
@@ -198,9 +202,22 @@ export function OfficeDashboard({ user, onLogout }) {
               {['manager', 'accountant', 'customer_support'].includes(user?.role) && (
                 <NotificationsBell
                   inquiries={data.inquiries || []}
+                  redFlags={user?.role === 'manager' ? data.redFlags || [] : []}
                   userEmail={user?.email}
                   darkTheme={false}
                   onMarkRead={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'office' }))}
+                  onDismissAlert={(flag) =>
+                    handleAction(
+                      () =>
+                        apiFetch('/api/alerts/dismiss', {
+                          method: 'POST',
+                          portal: 'office',
+                          body: { alertKey: flag.key, text: flag.text, branch: flag.branch },
+                        }),
+                      'Alert deleted!'
+                    )
+                  }
+                  onOpenAlertTab={(tabId) => setActiveTab(tabId)}
                 />
               )}
               <ThemeToggle />
@@ -305,6 +322,7 @@ export function OfficeDashboard({ user, onLogout }) {
             inquiries={data.inquiries || []}
             userEmail={user?.email}
             onMarkRead={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'office' }), 'Enquiry marked as read!')}
+            onDelete={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}`, { method: 'DELETE', portal: 'office' }), 'Customer enquiry deleted!')}
           />
         )}
 
@@ -337,6 +355,7 @@ export function OfficeDashboard({ user, onLogout }) {
             onDispatchTransfer={(form) => handleAction(() => apiFetch('/api/transfers', { method: 'POST', portal: 'office', body: form }), 'Stock dispatched!')}
             onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'office', body: { qtyReceived } }), 'Arrival verified!')}
             onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'office', body: form }), 'New spare part added to MongoDB!')}
+            onEditPart={(sku, form) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { method: 'PATCH', portal: 'office', body: form }), `Spare part ${sku} updated!`)}
             onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'office' }), 'Spare part deleted!')}
             onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'office' }), 'Stock transfer deleted!')}
             onOpenPart={(sku) => navigate(`/office/parts/${sku}`)}
@@ -357,14 +376,17 @@ export function OfficeDashboard({ user, onLogout }) {
             onAddManualBill={(form) => handleAction(() => apiFetch('/api/manual-bills', { method: 'POST', portal: 'office', body: { ...form, offlineMode } }), offlineMode ? 'Saved to Offline Queue!' : 'Bill saved (stock deducts on Accountant approval)!')}
             onEditBill={(id, form) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Bill updated & logged in Audit Log!')}
             onSyncOffline={() => handleAction(() => apiFetch('/api/manual-bills/sync', { method: 'POST', portal: 'office' }), 'Synced offline bills!')}
-            onPayBillDue={(id, amount, paymentMode) => handleAction(() => apiFetch(`/api/manual-bills/${id}/pay`, { method: 'PATCH', portal: 'office', body: { amount, paymentMode } }), 'Bill payment collected!')}
+            onPayBillDue={(id, amount, paymentMode) => handleAction(() => apiFetch(`/api/manual-bills/${id}/pay`, { method: 'PATCH', portal: 'office', body: { amount, paymentMode } }), 'Due collection submitted for Accountant approval!')}
             onApproveBill={(id, decision) => handleAction(() => apiFetch(`/api/manual-bills/${id}/approve`, { method: 'PATCH', portal: 'office', body: { decision } }), `Bill ${decision.toLowerCase()} by Accountant!`)}
+            onApproveDueCollection={(id, collId, decision) => handleAction(() => apiFetch(`/api/manual-bills/${id}/due-collections/${collId}/approve`, { method: 'PATCH', portal: 'office', body: { decision } }), `Due collection ${decision.toLowerCase()} by Accountant!`)}
+            onDeleteBill={(id) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'DELETE', portal: 'office' }), 'Bill deleted!')}
             onCashRollover={(mode) => handleAction(() => apiFetch('/api/cash/rollover', { method: 'POST', portal: 'office', body: { mode } }), mode === 'opening_8am' ? '8:00 AM Opening Balance updated!' : '8:00 PM Closing Balance locked!')}
           />
         )}
 
         {activeTab === 'installments' && allowedTabs.includes('installments') && (
           <InstallmentExpiryView
+            role={user.role}
             branchFilter={branchScope}
             sales={data.sales}
             installmentReminders={data.installmentReminders || []}
@@ -383,6 +405,8 @@ export function OfficeDashboard({ user, onLogout }) {
             staffUsers={data.staffUsers || []}
             onSaveStaffProfile={(form) => handleAction(() => apiFetch('/api/staff-details', { method: 'POST', portal: 'office', body: form }), 'Staff detail & salary saved!')}
             onAddStaffPayout={(id, form) => handleAction(() => apiFetch(`/api/staff-details/${id}/payout`, { method: 'POST', portal: 'office', body: form }), 'Staff payout recorded!')}
+            onDeleteStaff={(st) => handleAction(() => apiFetch(`/api/staff-details/${encodeURIComponent(st.id)}`, { method: 'DELETE', portal: 'office', body: { name: st.name, empCode: st.empCode, email: st.email } }), `Staff record ${st.name} deleted!`)}
+            onDeleteStaffPayout={(id, payoutId) => handleAction(() => apiFetch(`/api/staff-details/${encodeURIComponent(id)}/payout/${payoutId}`, { method: 'DELETE', portal: 'office' }), 'Payout deleted!')}
             onOpenCustomer={(id) => navigate(`/office/sales/${id}`)}
             onOpenStaff={(staffId) => navigate(`/office/staff/${encodeURIComponent(staffId)}`)}
           />
@@ -398,6 +422,7 @@ export function OfficeDashboard({ user, onLogout }) {
             onAddExpense={(form) => handleAction(() => apiFetch('/api/expenses', { method: 'POST', portal: 'office', body: form }), 'Expense submitted for Accountant approval!')}
             onEditExpense={(id, form) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Expense updated & logged in Audit Log!')}
             onApproveExpense={(id, decision) => handleAction(() => apiFetch(`/api/expenses/${id}/approve`, { method: 'PATCH', portal: 'office', body: { decision } }), `Expense ${decision.toLowerCase()} by Accountant!`)}
+            onDeleteExpense={(id) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'DELETE', portal: 'office' }), 'Expense deleted & logged in Audit Trail!')}
           />
         )}
 
@@ -426,6 +451,7 @@ export function OfficeDashboard({ user, onLogout }) {
             fuelLogs={data.fuelLogs}
             onAddFuel={(form) => handleAction(() => apiFetch('/api/fuel', { method: 'POST', portal: 'office', body: form }), 'Fuel log saved!')}
             onEditFuel={(id, form) => handleAction(() => apiFetch(`/api/fuel/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Fuel log updated!')}
+            onDeleteFuel={(id) => handleAction(() => apiFetch(`/api/fuel/${id}`, { method: 'DELETE', portal: 'office' }), 'Fuel log deleted!')}
           />
         )}
       </main>

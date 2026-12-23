@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Check, CheckCircle2, MapPin, MessageSquare, Phone, Search, Tractor } from 'lucide-react';
+import { Bell, Check, CheckCircle2, MapPin, MessageSquare, Phone, Search, Tractor, Trash2 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from './UI';
 import { PaginationBar, usePagination } from './Pagination';
 
-export function SupportInquiriesView({ inquiries = [], userEmail, onMarkRead }) {
+export function SupportInquiriesView({ inquiries = [], userEmail, onMarkRead, onDelete }) {
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | UNREAD | READ
   const [search, setSearch] = useState('');
 
@@ -23,7 +23,7 @@ export function SupportInquiriesView({ inquiries = [], userEmail, onMarkRead }) 
     });
   }, [inquiries, userEmail, statusFilter, search]);
 
-  const page = usePagination(filtered, 10);
+  const page = usePagination(filtered, 50);
 
   useEffect(() => {
     page.setPage(1);
@@ -124,7 +124,7 @@ export function SupportInquiriesView({ inquiries = [], userEmail, onMarkRead }) 
                     )}
                   </div>
 
-                  <div className="shrink-0">
+                  <div className="shrink-0 flex items-center gap-2">
                     {!isRead ? (
                       <button
                         type="button"
@@ -138,6 +138,16 @@ export function SupportInquiriesView({ inquiries = [], userEmail, onMarkRead }) 
                         <CheckCircle2 className="h-4 w-4" /> Done
                       </span>
                     )}
+                    {onDelete && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(inq.id)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                        title="Delete Enquiry"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -148,7 +158,7 @@ export function SupportInquiriesView({ inquiries = [], userEmail, onMarkRead }) 
           page={page.page}
           totalPages={page.totalPages}
           totalItems={page.totalItems}
-          pageSize={10}
+          pageSize={50}
           onPageChange={page.setPage}
         />
       </Card>
