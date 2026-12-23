@@ -12,6 +12,7 @@ import {
   Fuel,
   Lock,
   Package,
+  Phone,
   Recycle,
   Repeat,
   Search,
@@ -55,6 +56,11 @@ const ROLE_THEMES = {
     pill: 'bg-amber-400/20 text-amber-200 border-amber-400/30',
     title: 'Spare Parts Master Entry, Stock & Billing Hub',
   },
+  customer_support: {
+    banner: 'from-teal-950 via-emerald-950 to-slate-900 border-teal-500/30',
+    pill: 'bg-teal-400/20 text-teal-200 border-teal-400/30',
+    title: 'Customer Support Desk — Enquiry Alerts & Installment Expiry',
+  },
 };
 
 function StatTile({ label, value, sub, icon: Icon, accent = 'emerald', onClick }) {
@@ -94,6 +100,7 @@ export function OfficeRoleHome({
   onNavigateTab,
   onOpenCustomer,
   onOpenOldTractors,
+  onMarkReadInquiry,
 }) {
   const role = user?.role || 'manager';
   const theme = ROLE_THEMES[role] || ROLE_THEMES.manager;
@@ -121,18 +128,32 @@ export function OfficeRoleHome({
   const totalCustomerDue = sales.reduce((s, x) => {
     const exVal = x.exchangeTractor ? Number(x.exchangeDetails?.valuationAmount || 0) : 0;
     const net = Math.max(0, Number(x.salePrice || 0) - exVal);
-    const paid = (x.payments || []).filter((p) => p.mode !== 'Exchange Adjustment').reduce((pSum, p) => pSum + Number(p.amount || 0), 0);
+    const paid = (x.payments || [])
+      .filter((p) => p.mode !== 'Exchange Adjustment' && (p.approvalStatus || 'Approved') === 'Approved')
+      .reduce((pSum, p) => pSum + Number(p.amount || 0), 0);
     return s + Math.max(0, net - paid);
   }, 0);
   const exchangeStockCount =
     sales.filter((s) => s.exchangeTractor && (s.exchangeDetails?.resaleStatus || 'In Stock') !== 'Sold').length +
     oldTractors.filter((p) => (p.resaleStatus || 'In Stock') !== 'Sold').length;
   const unreadInquiries = inquiries.filter((i) => !(i.readBy || []).includes(user?.email)).length;
+  const installmentReminders = data.installmentReminders || [];
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const expiredInstallments = installmentReminders.filter(
+    (r) => r.status !== 'Cleared' && r.nextInstallmentDate <= todayStr
+  );
+  const upcomingInstallments = installmentReminders.filter(
+    (r) => r.status !== 'Cleared' && r.nextInstallmentDate > todayStr
+  );
 
   // Accountant metrics
   const totalBilledAmt = bills.reduce((s, b) => s + Number(b.billedAmount || 0), 0);
   const totalPaidAmt = bills.reduce((s, b) => s + Number(b.paidAmount ?? b.billedAmount ?? 0), 0);
   const totalBillsDue = Math.max(0, totalBilledAmt - totalPaidAmt);
+  const pendingInstallmentApprovalsCount = sales.reduce(
+    (sum, s) => sum + (s.payments || []).filter((p) => p.approvalStatus === 'Pending').length,
+    0
+  );
   const dueBillsList = bills.filter((b) => {
     const p = Number(b.paidAmount ?? b.billedAmount ?? 0);
     return p < Number(b.billedAmount || 0);
@@ -193,6 +214,7 @@ export function OfficeRoleHome({
   }, [parts, quickPartQuery]);
 
   const dockDescriptions = {
+    notifications: 'Website Demo Inquiries & Customer Follow-up Notifications',
     sales: 'New Tractor Deals, Customer Files & Exchange Stock',
     parts: role === 'parts_manager' || role === 'accountant' ? 'Add New Spare Parts, Search & From → To Transfers' : 'Branch Stock Check & From → To Dispatch Verification',
     bills: role === 'parts_manager' ? 'Branch Billing Entries & Bill Books' : 'Office Billing, Unpaid/Half-Pay Filter & Transfer Balance',
@@ -203,6 +225,7 @@ export function OfficeRoleHome({
   };
 
   const dockColors = {
+    notifications: 'bg-teal-100 text-teal-700',
     sales: 'bg-emerald-100 text-emerald-700',
     parts: 'bg-sky-100 text-sky-700',
     bills: 'bg-indigo-100 text-indigo-700',
@@ -269,6 +292,12 @@ export function OfficeRoleHome({
                   <CreditCard className="h-4 w-4" /> Open Office Billing
                 </button>
                 <button
+                  onClick={() => onNavigateTab('sales')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-4 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
+                >
+                  <Tractor className="h-4 w-4" /> Approve Installments ({pendingInstallmentApprovalsCount})
+                </button>
+                <button
                   onClick={() => onNavigateTab('expenses')}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition"
                 >
@@ -326,6 +355,22 @@ export function OfficeRoleHome({
                 </button>
               </>
             )}
+            {role === 'customer_support' && (
+              <>
+                <button
+                  onClick={() => onNavigateTab('notifications')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg hover:bg-teal-300 transition"
+                >
+                  <Bell className="h-4 w-4" /> Enquiry Notifications ({unreadInquiries})
+                </button>
+                <button
+                  onClick={() => onNavigateTab('installments')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition"
+                >
+                  <CalendarClock className="h-4 w-4" /> Installment Expiry ({expiredInstallments.length})
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -367,7 +412,93 @@ export function OfficeRoleHome({
         </div>
       )}
 
+      {role === 'customer_support' && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatTile label="Unread Website Enquiries" value={unreadInquiries} sub="Needs customer callback" icon={Bell} accent="emerald" onClick={() => onNavigateTab('notifications')} />
+          <StatTile label="Total Enquiries" value={inquiries.length} sub="Website & demo requests" icon={Phone} accent="sky" onClick={() => onNavigateTab('notifications')} />
+          <StatTile label="Installment Expiry Due" value={expiredInstallments.length} sub="Due today or overdue" icon={CalendarClock} accent="rose" onClick={() => onNavigateTab('installments')} />
+          <StatTile label="Upcoming Reminders" value={upcomingInstallments.length} sub="Scheduled future follow-ups" icon={CheckCircle2} accent="amber" onClick={() => onNavigateTab('installments')} />
+        </div>
+      )}
+
       {/* ================== ROLE-SPECIFIC LIVE DATA PANELS ================== */}
+      {role === 'customer_support' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-6 overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Latest Enquiry Notifications</h3>
+                <p className="text-[11px] text-slate-500">Website demo &amp; contact enquiries sent by customers.</p>
+              </div>
+              <button onClick={() => onNavigateTab('notifications')} className="text-xs font-bold text-teal-700 hover:underline">
+                Open Inbox →
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {inquiries.slice(0, 5).map((inq) => {
+                const isRead = (inq.readBy || []).includes(user?.email);
+                return (
+                  <div key={inq.id} className={`flex items-start justify-between gap-3 px-5 py-3.5 ${!isRead ? 'bg-teal-50/40' : ''}`}>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900">{inq.name}</span>
+                        <Badge tone={isRead ? 'slate' : 'green'}>{isRead ? 'Read' : 'New'}</Badge>
+                        {inq.tractorModel && <Badge tone="blue">{inq.tractorModel}</Badge>}
+                      </div>
+                      <p className="mt-0.5 text-xs font-medium text-slate-600">{inq.phone} · {inq.place || '—'}</p>
+                      {inq.message && <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">{inq.message}</p>}
+                    </div>
+                    {!isRead && onMarkReadInquiry && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkReadInquiry(inq.id)}
+                        className="shrink-0 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-50"
+                      >
+                        Mark Read
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              {inquiries.length === 0 && (
+                <div className="px-5 py-8 text-center text-xs text-slate-400">Abhi koi customer enquiry nahi aayi hai.</div>
+              )}
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-6 overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Installment Expiry &amp; Follow-up Queue</h3>
+                <p className="text-[11px] text-slate-500">Customers whose installment date is due today or expired.</p>
+              </div>
+              <button onClick={() => onNavigateTab('installments')} className="text-xs font-bold text-rose-700 hover:underline">
+                Manage All →
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {expiredInstallments.slice(0, 5).map((r) => (
+                <div key={r.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">{r.customerName}</span>
+                      <Badge tone="red">Due {r.nextInstallmentDate}</Badge>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">{r.phone || '—'} · {r.tractorModel || r.saleId || '—'}</p>
+                    {r.message && <p className="mt-0.5 text-[11px] text-slate-500">{r.message}</p>}
+                  </div>
+                  <div className="text-right text-sm font-extrabold text-rose-700 tabular-nums">
+                    {formatINR(r.amount || 0)}
+                  </div>
+                </div>
+              ))}
+              {expiredInstallments.length === 0 && (
+                <div className="px-5 py-8 text-center text-xs text-slate-400">Koi expired installment alert abhi pending nahi hai.</div>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
       {role === 'manager' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <Card className="lg:col-span-7 overflow-hidden">
@@ -384,7 +515,9 @@ export function OfficeRoleHome({
               {sales.slice(0, 4).map((s) => {
                 const exVal = s.exchangeTractor ? Number(s.exchangeDetails?.valuationAmount || 0) : 0;
                 const net = Math.max(0, Number(s.salePrice || 0) - exVal);
-                const paid = (s.payments || []).filter((p) => p.mode !== 'Exchange Adjustment').reduce((a, p) => a + Number(p.amount || 0), 0);
+                const paid = (s.payments || [])
+                  .filter((p) => p.mode !== 'Exchange Adjustment' && (p.approvalStatus || 'Approved') === 'Approved')
+                  .reduce((a, p) => a + Number(p.amount || 0), 0);
                 const due = Math.max(0, net - paid);
                 return (
                   <button

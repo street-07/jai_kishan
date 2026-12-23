@@ -49,6 +49,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Details saved to MongoDB & logged in Audit Trail!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -61,6 +62,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Comment saved to timeline!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -73,6 +75,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Comment updated!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -85,6 +88,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Comment deleted!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -94,9 +98,27 @@ export function CustomerDetailPage({ portal, user }) {
     try {
       await apiFetch(`/api/sales/${saleId}/payments`, { method: 'POST', portal, body });
       await load();
-      notify('Installment payment recorded in MongoDB!', 'success');
+      notify('Installment payment recorded (Pending Accountant approval)!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
+      notify(err.message, 'error');
+      return false;
+    }
+  };
+
+  const handleApprovePayment = async (saleId, paymentId, decision) => {
+    try {
+      await apiFetch(`/api/sales/${saleId}/payments/${paymentId}/approve`, {
+        method: 'PATCH',
+        portal,
+        body: { decision },
+      });
+      await load();
+      notify(`Installment payment ${decision.toLowerCase()} by Accountant!`, 'success');
+      return true;
+    } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -109,6 +131,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Next installment date & message saved!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -121,6 +144,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Installment schedule updated!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -133,6 +157,7 @@ export function CustomerDetailPage({ portal, user }) {
       notify('Installment schedule deleted!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -144,6 +169,7 @@ export function CustomerDetailPage({ portal, user }) {
       await load();
       notify(`Delivery Gate Pass issued for ${saleId}!`, 'success');
     } catch (err) {
+      if (err?.isCancelled) return;
       notify(err.message, 'error');
     }
   };
@@ -154,6 +180,7 @@ export function CustomerDetailPage({ portal, user }) {
       await load();
       notify('Switched to Showroom MISP Code!', 'success');
     } catch (err) {
+      if (err?.isCancelled) return;
       notify(err.message, 'error');
     }
   };
@@ -203,6 +230,7 @@ export function CustomerDetailPage({ portal, user }) {
             onEditComment={handleEditComment}
             onDeleteComment={handleDeleteComment}
             onAddPayment={handleAddPayment}
+            onApprovePayment={handleApprovePayment}
             onAddInstallment={handleAddInstallment}
             onUpdateInstallment={handleUpdateInstallment}
             onDeleteInstallment={handleDeleteInstallment}

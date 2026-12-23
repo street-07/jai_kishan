@@ -229,9 +229,7 @@ export function InstallmentExpiryView({
                     <Edit3 className="h-3.5 w-3.5" /> Edit
                   </button>
                   <button
-                    onClick={() => {
-                      if (window.confirm(`Delete installment reminder for ${r.customer}?`)) onDeleteInstallment?.(r.id);
-                    }}
+                    onClick={() => onDeleteInstallment?.(r.id)}
                     className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                     title="Delete Schedule"
                   >
@@ -310,9 +308,7 @@ export function InstallmentExpiryView({
                           <Edit3 className="h-3 w-3" /> Edit
                         </button>
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Delete reminder for ${r.customer}?`)) onDeleteInstallment?.(r.id);
-                          }}
+                          onClick={() => onDeleteInstallment?.(r.id)}
                           className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                           title="Delete Schedule"
                         >

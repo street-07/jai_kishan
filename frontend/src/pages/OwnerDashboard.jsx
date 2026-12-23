@@ -33,10 +33,13 @@ import { FuelView } from '../components/FuelView';
 import { AuditView } from '../components/AuditView';
 import { ChecklistView } from '../components/ChecklistView';
 import { StaffView } from '../components/StaffView';
+import { StaffDetailsView } from '../components/StaffDetailsView';
 import { DailyFlashModal } from '../components/DailyFlashModal';
 import { NotificationsBell } from '../components/NotificationsBell';
+import { SaveCredentialsModal } from '../components/SaveCredentialsModal';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { Badge } from '../components/UI';
+import { consumePendingSavePrompt } from '../utils/credentialStore';
 import { useSwipeBack } from '../utils/useSwipeBack';
 
 export function OwnerDashboard({ user, onLogout }) {
@@ -60,6 +63,7 @@ export function OwnerDashboard({ user, onLogout }) {
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingCred, setPendingCred] = useState(() => consumePendingSavePrompt('owner'));
 
   const t = UI_TEXT[lang];
 
@@ -132,6 +136,7 @@ export function OwnerDashboard({ user, onLogout }) {
       else if (successMsg) notify(successMsg, 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -164,6 +169,7 @@ export function OwnerDashboard({ user, onLogout }) {
       items: [
         { id: 'sales', label: t.nav.sales, icon: Tractor },
         { id: 'installments', label: lang === 'hinglish' ? 'किस्त समाप्ति' : 'Installment Expiry', icon: CalendarClock },
+        { id: 'staff-details', label: lang === 'hinglish' ? 'स्टाफ विवरण' : 'Staff Detail', icon: Users },
       ],
     },
     {
@@ -423,6 +429,7 @@ export function OwnerDashboard({ user, onLogout }) {
               onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'owner', body: form }), 'New spare part added to MongoDB!')}
               onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'owner' }), 'Spare part deleted!')}
               onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'owner' }), 'Stock transfer deleted!')}
+              onOpenPart={(sku) => navigate(`/owner/parts/${sku}`)}
             />
           )}
           {activeTab === 'bills' && (
@@ -452,6 +459,20 @@ export function OwnerDashboard({ user, onLogout }) {
               onAddInstallment={(form) => handleAction(() => apiFetch('/api/installments', { method: 'POST', portal: 'owner', body: form }), 'Next installment schedule saved!')}
               onUpdateInstallment={(id, form) => handleAction(() => apiFetch(`/api/installments/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Installment reminder updated!')}
               onDeleteInstallment={(id) => handleAction(() => apiFetch(`/api/installments/${id}`, { method: 'DELETE', portal: 'owner' }), 'Installment reminder deleted!')}
+            />
+          )}
+          {activeTab === 'staff-details' && (
+            <StaffDetailsView
+              role="owner"
+              branchFilter={branchFilter}
+              sales={data.sales}
+              staffProfiles={data.staffProfiles || []}
+              staffUsers={data.staffUsers || []}
+              onSaveStaffProfile={(form) => handleAction(() => apiFetch('/api/staff-details', { method: 'POST', portal: 'owner', body: form }), 'Staff detail & salary saved!')}
+              onAddStaffPayout={(id, form) => handleAction(() => apiFetch(`/api/staff-details/${id}/payout`, { method: 'POST', portal: 'owner', body: form }), 'Staff payout recorded!')}
+              onDeleteStaffPayout={(id, payoutId) => handleAction(() => apiFetch(`/api/staff-details/${id}/payout/${payoutId}`, { method: 'DELETE', portal: 'owner' }), 'Payout deleted!')}
+              onOpenCustomer={(id) => navigate(`/owner/sales/${id}`)}
+              onOpenStaff={(staffId) => navigate(`/owner/staff/${encodeURIComponent(staffId)}`)}
             />
           )}
           {activeTab === 'expenses' && (
@@ -500,6 +521,7 @@ export function OwnerDashboard({ user, onLogout }) {
               users={users}
               onCreateUser={(form) => handleAction(() => apiFetch('/api/auth/users', { method: 'POST', portal: 'owner', body: form }), 'Office staff account created in MongoDB!')}
               onToggleUser={(id) => handleAction(() => apiFetch(`/api/auth/users/${id}/toggle`, { method: 'PATCH', portal: 'owner' }), 'Staff access updated!')}
+              onResetPassword={(id, newPassword) => handleAction(() => apiFetch(`/api/auth/users/${id}/reset-password`, { method: 'PATCH', portal: 'owner', body: { newPassword } }), 'Staff password updated!')}
             />
           )}
           {activeTab === 'audit' && (
@@ -522,6 +544,14 @@ export function OwnerDashboard({ user, onLogout }) {
       </div>
 
       <DailyFlashModal open={flashOpen} onClose={() => setFlashOpen(false)} summary={flashSummary} />
+      <SaveCredentialsModal
+        portal="owner"
+        pendingCred={pendingCred}
+        onClose={(saved) => {
+          setPendingCred(null);
+          if (saved) notify('Admin ID & Password saved for quick login!', 'success');
+        }}
+      />
 
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm">

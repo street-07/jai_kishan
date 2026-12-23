@@ -136,9 +136,7 @@ export function AuditView({ t, role = 'owner', auditLog, branchFilter, onDeleteA
                   {isOwner && onDeleteAudit && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`Delete audit log entry ${log.id}?`)) onDeleteAudit(log.id);
-                      }}
+                      onClick={() => onDeleteAudit(log.id)}
                       className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                       title="Delete Audit Log"
                     >

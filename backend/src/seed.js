@@ -87,6 +87,7 @@ async function seed() {
       name: 'Vikram Tiwari (Manager)',
       email: 'manager@tractorops.in',
       passwordHash: staffHash,
+      encryptedPassword: 'office123',
       role: 'manager',
       branch: 'ALL',
       phone: '9826000002',
@@ -96,6 +97,7 @@ async function seed() {
       name: 'Anil Gupta (Accountant)',
       email: 'accountant@tractorops.in',
       passwordHash: staffHash,
+      encryptedPassword: 'office123',
       role: 'accountant',
       branch: 'ALL',
       phone: '9826000003',
@@ -105,6 +107,7 @@ async function seed() {
       name: 'Deepak Patel (Branch 1 Store)',
       email: 'store1@tractorops.in',
       passwordHash: staffHash,
+      encryptedPassword: 'office123',
       role: 'storekeeper',
       branch: 'B1',
       phone: '9826000004',
@@ -114,6 +117,7 @@ async function seed() {
       name: 'Deepa Verma (Branch 2 Store)',
       email: 'store2@tractorops.in',
       passwordHash: staffHash,
+      encryptedPassword: 'office123',
       role: 'storekeeper',
       branch: 'B2',
       phone: '9826000006',
@@ -123,9 +127,20 @@ async function seed() {
       name: 'Raju Sharma (Parts Manager)',
       email: 'parts@tractorops.in',
       passwordHash: staffHash,
+      encryptedPassword: 'office123',
       role: 'parts_manager',
       branch: 'ALL',
       phone: '9826000005',
+      active: true,
+    },
+    {
+      name: 'Priya Sharma (Customer Support)',
+      email: 'support@tractorops.in',
+      passwordHash: staffHash,
+      encryptedPassword: 'office123',
+      role: 'customer_support',
+      branch: 'ALL',
+      phone: '9826000007',
       active: true,
     },
   ]);
@@ -156,6 +171,7 @@ async function seed() {
   console.log('                  store1@tractorops.in / office123');
   console.log('                  store2@tractorops.in / office123');
   console.log('                  parts@tractorops.in / office123');
+  console.log('                  support@tractorops.in / office123');
   process.exit(0);
 }
 

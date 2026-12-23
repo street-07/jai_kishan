@@ -225,9 +225,7 @@ export function DashboardView({
                         {isOwner && (
                           <div className="ml-0.5 border-l border-slate-200 pl-1.5">
                             <button
-                              onClick={() => {
-                                if (window.confirm(`Delete approval queue item ${apr.id}?`)) onDeleteApproval?.(apr.id);
-                              }}
+                              onClick={() => onDeleteApproval?.(apr.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Approval Item"
                             >
@@ -285,11 +283,7 @@ export function DashboardView({
                   <div className="shrink-0 border-l border-slate-200 pl-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm('Delete this alert from Live Alerts?')) {
-                          onDismissAlert?.(flag);
-                        }
-                      }}
+                      onClick={() => onDismissAlert?.(flag)}
                       className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                       title="Delete Alert"
                     >

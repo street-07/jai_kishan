@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { apiFetch, getToken, setToken } from './api';
+import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { initTheme } from './components/ThemeToggle';
 import { PortalLanding } from './pages/PortalLanding';
 import { LoginPortalSelect } from './pages/LoginPortalSelect';
@@ -10,6 +11,8 @@ import { OwnerDashboard } from './pages/OwnerDashboard';
 import { OfficeDashboard } from './pages/OfficeDashboard';
 import { CustomerDetailPage } from './pages/CustomerDetailPage';
 import { OldTractorsPage } from './pages/OldTractorsPage';
+import { PartDetailPage } from './pages/PartDetailPage';
+import { StaffDetailPage } from './pages/StaffDetailPage';
 
 export default function App() {
   const [ownerUser, setOwnerUser] = useState(null);
@@ -63,6 +66,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ConfirmDialogHost />
       <Routes>
         <Route path="/" element={<PortalLanding />} />
         <Route path="/login" element={<LoginPortalSelect />} />
@@ -84,6 +88,14 @@ export default function App() {
           path="/owner/old-tractors"
           element={ownerUser ? <OldTractorsPage portal="owner" user={ownerUser} /> : <Navigate to="/owner/login" replace />}
         />
+        <Route
+          path="/owner/parts/:sku"
+          element={ownerUser ? <PartDetailPage portal="owner" user={ownerUser} /> : <Navigate to="/owner/login" replace />}
+        />
+        <Route
+          path="/owner/staff/:staffId"
+          element={ownerUser ? <StaffDetailPage portal="owner" user={ownerUser} /> : <Navigate to="/owner/login" replace />}
+        />
 
         {/* Separate Office Staff Portal Routes */}
         <Route
@@ -101,6 +113,14 @@ export default function App() {
         <Route
           path="/office/old-tractors"
           element={officeUser ? <OldTractorsPage portal="office" user={officeUser} /> : <Navigate to="/office/login" replace />}
+        />
+        <Route
+          path="/office/parts/:sku"
+          element={officeUser ? <PartDetailPage portal="office" user={officeUser} /> : <Navigate to="/office/login" replace />}
+        />
+        <Route
+          path="/office/staff/:staffId"
+          element={officeUser ? <StaffDetailPage portal="office" user={officeUser} /> : <Navigate to="/office/login" replace />}
         />
 
         <Route path="*" element={<Navigate to="/" replace />} />

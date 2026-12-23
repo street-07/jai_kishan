@@ -17,23 +17,197 @@ export function setToken(portal, token) {
   else localStorage.removeItem(key);
 }
 
-export async function apiFetch(path, { method = 'GET', body, portal } = {}) {
+// Global Confirmation Hook & Anti-Double-Click In-Flight Mutation Lock
+let confirmHandler = null;
+const inFlightMutations = new Map();
+const recentMutations = new Map();
+
+export function registerConfirmHandler(fn) {
+  confirmHandler = fn;
+}
+
+function shouldConfirmMutation(method, path) {
+  if (method === 'GET') return false;
+  if (
+    path.startsWith('/api/auth/owner/login') ||
+    path.startsWith('/api/auth/office/login') ||
+    path.startsWith('/api/auth/owner/forgot-password') ||
+    path.startsWith('/api/auth/owner/verify-otp') ||
+    path.startsWith('/api/public/') ||
+    /\/api\/inquiries\/[^/]+\/read$/.test(path)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function describeMutation(method, path, body) {
+  const lines = [];
+  const isDelete = method === 'DELETE';
+  let title = isDelete ? 'Confirm Delete' : 'Confirm Changes';
+
+  if (path.includes('/payments') && path.endsWith('/approve')) {
+    title = 'Confirm Accountant Payment Approval';
+    lines.push(`Action: ${body?.decision || 'Approve'} Tractor Sale Installment Payment`);
+  } else if (path.includes('/payments')) {
+    title = 'Confirm Installment Payment';
+    lines.push(`Amount: ₹${Number(body?.amount || 0).toLocaleString('en-IN')} (${body?.mode || 'Payment'})`);
+    if (body?.date) lines.push(`Date: ${body.date}`);
+    if (body?.note) lines.push(`Note: ${body.note}`);
+  } else if (path.includes('/manual-bills') && path.endsWith('/approve')) {
+    title = 'Confirm Office Bill Approval';
+    lines.push(`Decision: ${body?.decision || 'Approve'} Office Bill`);
+  } else if (path.includes('/manual-bills') && path.endsWith('/pay')) {
+    title = 'Confirm Collect Bill Due';
+    lines.push(`Collect Amount: ₹${Number(body?.amount || 0).toLocaleString('en-IN')} via ${body?.paymentMode || 'Cash'}`);
+  } else if (path.startsWith('/api/manual-bills')) {
+    title = isDelete ? 'Confirm Delete Office Bill' : method === 'PATCH' ? 'Confirm Edit Office Bill' : 'Confirm Save Office Bill';
+    if (body?.customer) lines.push(`Customer: ${body.customer}`);
+    if (body?.billedAmount !== undefined) lines.push(`Billed Amount: ₹${Number(body.billedAmount).toLocaleString('en-IN')}`);
+    if (body?.paidAmount !== undefined) lines.push(`Paid Amount: ₹${Number(body.paidAmount).toLocaleString('en-IN')}`);
+  } else if (path.startsWith('/api/expenses') && path.endsWith('/approve')) {
+    title = 'Confirm Expense Approval';
+    lines.push(`Decision: ${body?.decision || 'Approve'} Expense Claim`);
+  } else if (path.startsWith('/api/expenses')) {
+    title = isDelete ? 'Confirm Delete Expense' : method === 'PATCH' ? 'Confirm Edit Expense' : 'Confirm Save Expense';
+    if (body?.category) lines.push(`Category: ${body.category}`);
+    if (body?.amount !== undefined) lines.push(`Amount: ₹${Number(body.amount).toLocaleString('en-IN')}`);
+    if (body?.note) lines.push(`Note: ${body.note}`);
+  } else if (path.startsWith('/api/parts')) {
+    title = isDelete ? 'Confirm Delete Spare Part' : method === 'PATCH' ? 'Confirm Update Spare Part / PH' : 'Confirm Add Spare Part';
+    if (body?.name) lines.push(`Part: ${body.name}`);
+    if (body?.mrp !== undefined) lines.push(`MRP: ₹${Number(body.mrp).toLocaleString('en-IN')}`);
+    if (body?.phHQ !== undefined || body?.phB1 !== undefined || body?.phB2 !== undefined) {
+      lines.push(`PH Counts -> HQ: ${body?.phHQ ?? '—'}, B1: ${body?.phB1 ?? '—'}, B2: ${body?.phB2 ?? '—'}`);
+    }
+  } else if (path.startsWith('/api/staff-details')) {
+    title = isDelete ? 'Confirm Delete Staff Payout' : path.includes('/payout') ? 'Confirm Staff Payout' : 'Confirm Save Staff Detail';
+    if (body?.name) lines.push(`Staff: ${body.name} (Salary: ₹${Number(body.baseSalary || 0).toLocaleString('en-IN')})`);
+    if (body?.type && body?.amount !== undefined) lines.push(`${body.type}: ₹${Number(body.amount).toLocaleString('en-IN')} (${body.mode || ''})`);
+  } else if (path.startsWith('/api/sales/') && path.endsWith('/details')) {
+    title = 'Confirm Update Customer / Deal Details';
+    if (body?.customerProfile?.customer) lines.push(`Customer: ${body.customerProfile.customer}`);
+    if (body?.salesman?.name) lines.push(`Salesman: ${body.salesman.name} (Comm: ₹${body.salesman.commissionAmount || 0})`);
+    if (body?.brokerDetails?.name) lines.push(`Broker: ${body.brokerDetails.name} (₹${body.brokerDetails.amount || 0})`);
+    if (body?.exchangeTractor !== undefined) lines.push(`Exchange Tractor: ${body.exchangeTractor ? 'Enabled' : 'Disabled'}`);
+  } else if (path.startsWith('/api/sales')) {
+    title = isDelete ? 'Confirm Delete Sale' : method === 'PATCH' ? 'Confirm Update Sale' : 'Confirm New Tractor Sale';
+    if (body?.customer) lines.push(`Customer: ${body.customer}`);
+    if (body?.model) lines.push(`Model: ${body.model}`);
+    if (body?.salePrice !== undefined) lines.push(`Sale Price: ₹${Number(body.salePrice).toLocaleString('en-IN')}`);
+    if (body?.text) lines.push(`Comment: "${body.text}"`);
+  } else if (path.startsWith('/api/installments')) {
+    title = isDelete ? 'Confirm Delete Installment Schedule' : 'Confirm Save Next Installment';
+    if (body?.customer) lines.push(`Customer: ${body.customer}`);
+    if (body?.nextInstallmentDate) lines.push(`Next Date: ${body.nextInstallmentDate}`);
+    if (body?.amountDue !== undefined) lines.push(`Amount Due: ₹${Number(body.amountDue).toLocaleString('en-IN')}`);
+  } else if (path.startsWith('/api/auth/users')) {
+    title = path.includes('reset-password') ? 'Confirm Reset Staff Password' : path.includes('toggle') ? 'Confirm Staff Access Change' : 'Confirm Create Staff Account';
+    if (body?.name) lines.push(`Staff: ${body.name} (${body.role || ''})`);
+    if (body?.email) lines.push(`Email: ${body.email}`);
+    if (body?.newPassword) lines.push('New password will be saved and encrypted.');
+  } else if (path.startsWith('/api/fuel')) {
+    title = isDelete ? 'Confirm Delete Fuel Log' : 'Confirm Save Fuel Entry';
+    if (body?.vehicle) lines.push(`Vehicle: ${body.vehicle}`);
+    if (body?.amount !== undefined) lines.push(`Cost: ₹${Number(body.amount).toLocaleString('en-IN')}`);
+  } else if (path.startsWith('/api/scrap') || path.startsWith('/api/job-cards')) {
+    title = isDelete ? 'Confirm Delete Workshop / Scrap' : 'Confirm Save Workshop / Scrap Changes';
+    if (body?.item) lines.push(`Scrap Item: ${body.item}`);
+    if (body?.soldAmount) lines.push(`Earning Price: ₹${Number(body.soldAmount).toLocaleString('en-IN')}`);
+  } else if (path.startsWith('/api/transfers')) {
+    title = isDelete ? 'Confirm Delete Stock Transfer' : path.includes('/receive') ? 'Confirm Verify Stock Arrival' : 'Confirm Dispatch Stock Transfer';
+    if (body?.sku) lines.push(`Part SKU: ${body.sku} (Qty: ${body.qtyDispatched || body.qtyReceived || ''})`);
+    if (body?.fromBranch && body?.toBranch) lines.push(`Route: ${body.fromBranch} → ${body.toBranch}`);
+    if (body?.qtyReceived !== undefined && !body?.sku) lines.push(`Received Quantity: ${body.qtyReceived}`);
+  } else if (path.startsWith('/api/old-tractors')) {
+    title = isDelete ? 'Confirm Delete Old Tractor Record' : method === 'PATCH' ? 'Confirm Update Old Tractor Status' : 'Confirm Old Tractor Purchase';
+    if (body?.brand || body?.model) lines.push(`Tractor: ${body.brand || ''} ${body.model || ''}`.trim());
+    if (body?.purchasePrice !== undefined) lines.push(`Purchase Price: ₹${Number(body.purchasePrice).toLocaleString('en-IN')}`);
+    if (body?.resaleStatus) lines.push(`Status: ${body.resaleStatus}`);
+  } else if (path.startsWith('/api/approvals')) {
+    title = isDelete ? 'Confirm Delete Approval Item' : 'Confirm Approval Decision';
+    if (body?.decision) lines.push(`Decision: ${body.decision}`);
+  } else if (path.startsWith('/api/alerts/dismiss')) {
+    title = 'Confirm Delete Live Alert';
+    if (body?.text) lines.push(body.text);
+  } else if (path.startsWith('/api/audit-logs')) {
+    title = 'Confirm Delete Audit Log Entry';
+    lines.push('Selected audit log entry permanently delete ho jayegi.');
+  } else if (path.startsWith('/api/cash/rollover')) {
+    title = 'Confirm Cash Balance Rollover';
+    lines.push(body?.mode === 'opening_8am' ? 'Sync 8:00 AM Opening Cash Balance across branches' : 'Lock 8:00 PM Closing Cash Balance across branches');
+  } else {
+    lines.push(`Action: ${method} ${path}`);
+  }
+
+  if (lines.length === 0) {
+    lines.push(`Proceed with ${method} on ${path}?`);
+  }
+  return { title, summaryLines: lines, tone: isDelete ? 'danger' : 'primary' };
+}
+
+export async function apiFetch(path, { method = 'GET', body, portal, skipConfirm = false } = {}) {
+  const upperMethod = String(method || 'GET').toUpperCase();
   const headers = { 'Content-Type': 'application/json' };
   const token = portal ? getToken(portal) : null;
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const url = /^https?:\/\//i.test(path) ? path : `${API_BASE_URL}${path}`;
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const serializedBody = body ? JSON.stringify(body) : undefined;
+  const dedupKey = `${upperMethod}:${url}:${serializedBody || ''}`;
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
-    err.status = res.status;
-    throw err;
+  // Layer 1: Block rapid duplicate clicks while in-flight OR within 2.5s after submit
+  if (upperMethod !== 'GET') {
+    if (inFlightMutations.has(dedupKey)) {
+      return inFlightMutations.get(dedupKey);
+    }
+    const lastTs = recentMutations.get(dedupKey);
+    if (lastTs && Date.now() - lastTs < 2500) {
+      const dupErr = new Error('Duplicate click prevented — already saved.');
+      dupErr.isDuplicateBlocked = true;
+      throw dupErr;
+    }
   }
-  return data;
+
+  // Layer 2: Global Confirmation Popup ("OK / Cancel" with change details)
+  if (!skipConfirm && confirmHandler && shouldConfirmMutation(upperMethod, path)) {
+    const details = describeMutation(upperMethod, path, body);
+    const confirmed = await confirmHandler(details);
+    if (!confirmed) {
+      const cancelErr = new Error('Action cancelled.');
+      cancelErr.isCancelled = true;
+      throw cancelErr;
+    }
+  }
+
+  const exec = (async () => {
+    const res = await fetch(url, {
+      method: upperMethod,
+      headers,
+      body: serializedBody,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    if (upperMethod !== 'GET') {
+      recentMutations.set(dedupKey, Date.now());
+      setTimeout(() => recentMutations.delete(dedupKey), 3000);
+    }
+    return data;
+  })();
+
+  if (upperMethod !== 'GET') {
+    inFlightMutations.set(dedupKey, exec);
+    try {
+      return await exec;
+    } finally {
+      inFlightMutations.delete(dedupKey);
+    }
+  }
+
+  return exec;
 }

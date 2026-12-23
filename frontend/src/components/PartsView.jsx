@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
+  ArrowUpRight,
   CheckCircle2,
   PackageCheck,
   Plus,
@@ -30,6 +31,7 @@ export function PartsView({
   onAddPart,
   onDeletePart,
   onDeleteTransfer,
+  onOpenPart,
 }) {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAddPart, setShowAddPart] = useState(false);
@@ -63,7 +65,12 @@ export function PartsView({
   });
 
   const isOwner = role === 'owner';
+  const isAccountant = role === 'accountant';
   const isPartsManager = role === 'parts_manager';
+  const isBranchStore = role === 'storekeeper';
+  const canSeePh = ['owner', 'accountant', 'manager'].includes(role);
+  const canSeeMinSell = ['owner', 'accountant', 'manager'].includes(role);
+  const canViewPartDetail = ['owner', 'accountant', 'manager'].includes(role);
   const canAddPart = ['owner', 'accountant', 'parts_manager'].includes(role);
   const canDeleteParts = ['owner', 'parts_manager'].includes(role);
 
@@ -273,62 +280,74 @@ export function PartsView({
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="px-4 py-3">SKU / Spare Part</th>
-                    {!isPartsManager && <th className="px-4 py-3 text-right">Purchase Cost</th>}
-                    {!isPartsManager && <th className="px-4 py-3 text-right">Min Sell Price</th>}
-                    {!isPartsManager && <th className="px-4 py-3 text-right">MRP</th>}
-                    <th className="px-4 py-3 text-center">Main HQ</th>
-                    <th className="px-4 py-3 text-center">Branch 1</th>
-                    <th className="px-4 py-3 text-center">Branch 2</th>
-                    <th className="px-4 py-3 text-center">In-Transit</th>
-                    {canDeleteParts && <th className="px-4 py-3 text-right">Delete</th>}
+                    <th className="px-3 py-3 w-[230px]">SKU / Spare Part</th>
+                    {!isPartsManager && <th className="px-2.5 py-3 text-right">Purchase Cost</th>}
+                    {canSeeMinSell && <th className="px-2.5 py-3 text-right">Min Sell</th>}
+                    <th className="px-2.5 py-3 text-right">MRP</th>
+                    <th className="px-2 py-3 text-center">Main HQ</th>
+                    {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
+                    <th className="px-2 py-3 text-center">Branch 1</th>
+                    {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
+                    <th className="px-2 py-3 text-center">Branch 2</th>
+                    {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
+                    <th className="px-2.5 py-3 text-center">In-Transit</th>
+                    {canDeleteParts && <th className="px-3 py-3 text-right">Delete</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 tabular-nums">
                   {partsPage.paginatedItems.length === 0 ? (
                     <tr>
-                      <td colSpan={canDeleteParts ? (isPartsManager ? 6 : 9) : (isPartsManager ? 5 : 8)} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={12} className="px-4 py-8 text-center text-slate-500">
                         No spare parts match your search/filter.
                       </td>
                     </tr>
                   ) : (
                     partsPage.paginatedItems.map((p) => {
                       const inTrans = (p.inTransit?.HQ || 0) + (p.inTransit?.B1 || 0) + (p.inTransit?.B2 || 0);
+                      const phHQ = p.ph?.HQ ?? p.stock.HQ;
+                      const phB1 = p.ph?.B1 ?? p.stock.B1;
+                      const phB2 = p.ph?.B2 ?? p.stock.B2;
                       return (
-                        <tr key={p.sku} className="hover:bg-slate-50">
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
+                        <tr
+                          key={p.sku}
+                          onClick={canViewPartDetail && onOpenPart ? () => onOpenPart(p.sku) : undefined}
+                          className={`${canViewPartDetail && onOpenPart ? 'cursor-pointer hover:bg-emerald-50/40' : 'hover:bg-slate-50'}`}
+                        >
+                          <td className="px-3 py-3 max-w-[230px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-[11px] font-semibold text-slate-400">{p.sku}</span>
-                              <span className="font-bold text-slate-900">{p.name}</span>
+                              <span className={`font-bold ${canViewPartDetail ? 'text-sky-800 hover:underline inline-flex items-center gap-0.5' : 'text-slate-900'}`}>
+                                {p.name}
+                                {canViewPartDetail && <ArrowUpRight className="h-3 w-3 shrink-0 text-sky-600" />}
+                              </span>
                               {p.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
                             </div>
                             <div className="text-[11px] text-slate-500">{p.category}</div>
                           </td>
                           {!isPartsManager && (
-                            <td className="px-4 py-3 text-right">
-                              {isOwner ? (
+                            <td className="px-2.5 py-3 text-right">
+                              {isOwner || isAccountant ? (
                                 <span className="font-semibold text-slate-700">{formatINR(p.purchaseCost)}</span>
                               ) : (
                                 <RbacHiddenPill />
                               )}
                             </td>
                           )}
-                          {!isPartsManager && <td className="px-4 py-3 text-right font-semibold text-amber-700">{formatINR(p.minSellingPrice)}</td>}
-                          {!isPartsManager && <td className="px-4 py-3 text-right font-bold text-slate-900">{formatINR(p.mrp)}</td>}
-                          <td className="px-4 py-3 text-center font-bold text-slate-800">{p.stock.HQ}</td>
-                          <td className={`px-4 py-3 text-center font-bold ${p.stock.B1 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B1}</td>
-                          <td className={`px-4 py-3 text-center font-bold ${p.stock.B2 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B2}</td>
-                          <td className="px-4 py-3 text-center">
+                          {canSeeMinSell && <td className="px-2.5 py-3 text-right font-semibold text-amber-700">{formatINR(p.minSellingPrice)}</td>}
+                          <td className="px-2.5 py-3 text-right font-bold text-slate-900">{formatINR(p.mrp)}</td>
+                          <td className="px-2 py-3 text-center font-bold text-slate-800">{p.stock.HQ}</td>
+                          {canSeePh && <td className="px-2 py-3 text-center font-semibold text-sky-700 bg-sky-50/30">{phHQ}</td>}
+                          <td className={`px-2 py-3 text-center font-bold ${p.stock.B1 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B1}</td>
+                          {canSeePh && <td className="px-2 py-3 text-center font-semibold text-sky-700 bg-sky-50/30">{phB1}</td>}
+                          <td className={`px-2 py-3 text-center font-bold ${p.stock.B2 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B2}</td>
+                          {canSeePh && <td className="px-2 py-3 text-center font-semibold text-sky-700 bg-sky-50/30">{phB2}</td>}
+                          <td className="px-2.5 py-3 text-center">
                             {inTrans > 0 ? <Badge tone="blue">{inTrans} moving</Badge> : <span className="text-slate-300">—</span>}
                           </td>
                           {canDeleteParts && (
-                            <td className="px-4 py-3 text-right">
+                            <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                               <button
-                                onClick={() => {
-                                  if (window.confirm(`Delete spare part ${p.sku} (${p.name})?`)) {
-                                    onDeletePart?.(p.sku);
-                                  }
-                                }}
+                                onClick={() => onDeletePart?.(p.sku)}
                                 className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                                 title="Delete Part"
                               >
@@ -408,11 +427,7 @@ export function PartsView({
                     {canDeleteParts && (
                       <div className="border-l border-slate-200 pl-2">
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Delete stock transfer ${tr.id}?`)) {
-                              onDeleteTransfer?.(tr.id);
-                            }
-                          }}
+                          onClick={() => onDeleteTransfer?.(tr.id)}
                           className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
                           title="Delete Transfer"
                         >

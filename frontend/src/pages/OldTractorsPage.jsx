@@ -49,6 +49,7 @@ export function OldTractorsPage({ portal, user }) {
       notify('Old tractor purchase added to stock!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -61,6 +62,7 @@ export function OldTractorsPage({ portal, user }) {
       notify('Old tractor status updated!', 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -72,6 +74,7 @@ export function OldTractorsPage({ portal, user }) {
       await load();
       notify('Old tractor purchase deleted!', 'success');
     } catch (err) {
+      if (err?.isCancelled) return;
       notify(err.message, 'error');
     }
   };

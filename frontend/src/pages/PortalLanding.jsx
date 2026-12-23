@@ -123,7 +123,7 @@ const PRODUCTS = [
     name: 'John Deere 5405 GearPro 4WD',
     hp: '63 HP · CRDi Turbo',
     highlight: 'Pro Farming',
-    image: '/images/hero-main.jpg?v=3',
+    image: '/images/hero-main.jpg?v=2',
     cardTitle: 'John Deere 5405 GearPro 4WD: Heavy-Duty 63 HP Powerhouse',
     desc: 'Trem IV compliant CRDi engine with 12F + 4R Creeper/GearPro transmission for large commercial farms.',
     price: 'Starting ₹10.65 Lakh*',
@@ -289,12 +289,12 @@ export function PortalLanding() {
       {/* Single Full-Page Fixed Studio Tractor Background */}
       <div className="fixed inset-0 z-0 pointer-events-none bg-[#020617]">
         <img
-          src="/images/hero-main.jpg?v=3"
+          src="/images/hero-main.jpg?v=2"
           alt="Jai Kishan Traders John Deere Studio Tractor Background"
           className="h-full w-full object-cover object-center"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/75 via-[#020617]/25 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#020617]/55" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/80 via-[#020617]/35 to-[#020617]/20" />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#020617]/25 to-[#020617]/75" />
       </div>
 
       {/* Sticky Top Navbar */}
@@ -372,15 +372,14 @@ export function PortalLanding() {
                 <ShieldCheck className="h-4 w-4 text-emerald-400" /> Staff / Admin Sign In
               </Link>
             </div>
-            <div className="flex flex-wrap gap-6 pt-3 text-xs text-slate-200">
-              <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Helpline: 7360015810 / 7360015802</span>
-              <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Main HQ · Branch 1 · Branch 2</span>
-            </div>
-          </div>
+            <div className="space-y-3 pt-2">
+              <div className="flex flex-wrap items-center gap-5 text-xs text-slate-200">
+                <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Helpline: 7360015810 / 7360015802</span>
+                <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Main HQ · Branch 1 · Branch 2</span>
+              </div>
 
-          <div className="lg:col-span-5 flex lg:justify-end lg:self-end pt-8 lg:pt-44">
-            <div className="w-full max-w-sm rounded-2xl border border-emerald-500/35 bg-[#020617]/80 px-5 py-3.5 backdrop-blur-md shadow-2xl">
-              <div className="flex items-center justify-between gap-4 text-xs">
+              {/* Compact Field Demo Callout Placed Directly Below Helpline */}
+              <div className="inline-flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/40 bg-slate-900/80 px-4 py-2.5 text-xs backdrop-blur-md shadow-xl">
                 <div>
                   <div className="font-extrabold text-white">John Deere 5050D / 5310</div>
                   <div className="text-[11px] text-emerald-300">Available for Free Field Demo</div>
@@ -388,7 +387,7 @@ export function PortalLanding() {
                 <button
                   type="button"
                   onClick={() => jumpToContact('John Deere 5050D (4WD / 2WD)')}
-                  className="shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-500"
+                  className="shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-md transition hover:bg-emerald-500"
                 >
                   Book Demo
                 </button>
@@ -505,7 +504,7 @@ export function PortalLanding() {
       </section>
 
       {/* Services Section — background tractor remains visible behind cards */}
-      <section id="services" className="relative z-10 w-full border-y border-white/10 bg-[#020617]/20 py-16">
+      <section id="services" className="relative z-10 w-full border-y border-white/10 bg-[#020617]/40 py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mb-10 max-w-2xl">
             <span className="text-xs font-bold uppercase tracking-widest text-yellow-400">360° Farmer Support</span>
@@ -533,7 +532,7 @@ export function PortalLanding() {
       </section>
 
       {/* About Us & Demo / Contact Us Form — background tractor remains visible behind cards */}
-      <section id="about" className="relative z-10 w-full bg-[#020617]/25 py-16">
+      <section id="about" className="relative z-10 w-full bg-[#020617]/35 py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           {/* About Us with Phone Numbers & Office Addresses */}

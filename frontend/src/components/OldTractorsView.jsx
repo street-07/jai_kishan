@@ -321,9 +321,7 @@ export function OldTractorsView({
                             )}
                             {isOwner && (
                               <button
-                                onClick={() => {
-                                  if (window.confirm(`Delete old tractor record ${item.id}?`)) onDeletePurchase?.(item.id);
-                                }}
+                                onClick={() => onDeletePurchase?.(item.id)}
                                 className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                                 title="Delete Old Tractor Record"
                               >

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Banknote,
+  Bell,
   Building2,
   CalendarClock,
   CloudOff,
@@ -12,6 +13,7 @@ import {
   Package,
   RefreshCw,
   Tractor,
+  Users,
   Wifi,
   Wrench,
 } from 'lucide-react';
@@ -24,18 +26,23 @@ import { InstallmentExpiryView } from '../components/InstallmentExpiryView';
 import { ExpensesView } from '../components/ExpensesView';
 import { WorkshopView } from '../components/WorkshopView';
 import { FuelView } from '../components/FuelView';
+import { StaffDetailsView } from '../components/StaffDetailsView';
 import { NotificationsBell } from '../components/NotificationsBell';
+import { SupportInquiriesView } from '../components/SupportInquiriesView';
 import { OfficeRoleHome } from '../components/OfficeRoleHome';
+import { SaveCredentialsModal } from '../components/SaveCredentialsModal';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { Badge } from '../components/UI';
+import { consumePendingSavePrompt } from '../utils/credentialStore';
 import { useSwipeBack } from '../utils/useSwipeBack';
 
-// Manager gets Installment Expiry below Bills (no Fuel). Parts Manager has NO Expenses/Cash/Amounts!
+// Manager gets Installment Expiry & Staff Detail below Bills (no Fuel). Parts Manager has NO Expenses/Cash/Amounts!
 const ROLE_TABS = {
-  manager: ['home', 'sales', 'parts', 'bills', 'installments', 'expenses', 'workshop'],
+  manager: ['home', 'sales', 'parts', 'bills', 'installments', 'staff-details', 'expenses', 'workshop'],
   accountant: ['home', 'sales', 'parts', 'bills', 'expenses', 'workshop', 'fuel'],
   storekeeper: ['home', 'parts', 'bills', 'expenses', 'workshop'],
   parts_manager: ['home', 'parts', 'bills', 'workshop'],
+  customer_support: ['home', 'notifications', 'installments'],
   mechanic: ['home', 'workshop', 'fuel', 'expenses'],
 };
 
@@ -61,6 +68,7 @@ export function OfficeDashboard({ user, onLogout }) {
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingCred, setPendingCred] = useState(() => consumePendingSavePrompt('office'));
 
   const t = UI_TEXT[lang];
   const allowedTabs = ROLE_TABS[user?.role] || ['home'];
@@ -102,6 +110,7 @@ export function OfficeDashboard({ user, onLogout }) {
       else if (successMsg) notify(successMsg, 'success');
       return true;
     } catch (err) {
+      if (err?.isCancelled) return false;
       notify(err.message, 'error');
       return false;
     }
@@ -126,16 +135,21 @@ export function OfficeDashboard({ user, onLogout }) {
 
   const allNav = [
     { id: 'home', label: lang === 'hinglish' ? 'मेरा डेस्क' : 'My Desk', icon: Home },
+    { id: 'notifications', label: lang === 'hinglish' ? 'पूछताछ सूचना' : 'Enquiry Notifications', icon: Bell },
     { id: 'sales', label: t.nav.sales, icon: Tractor },
     { id: 'parts', label: t.nav.parts, icon: Package },
     { id: 'bills', label: t.nav.bills, icon: FileWarning },
     { id: 'installments', label: lang === 'hinglish' ? 'किस्त समाप्ति' : 'Installment Expiry', icon: CalendarClock },
+    { id: 'staff-details', label: lang === 'hinglish' ? 'स्टाफ विवरण' : 'Staff Detail', icon: Users },
     { id: 'expenses', label: t.nav.expenses, icon: Banknote },
     { id: 'workshop', label: t.nav.workshop, icon: Wrench },
     { id: 'fuel', label: t.nav.fuel, icon: Fuel },
   ].filter((item) => allowedTabs.includes(item.id));
 
   const todayStr = new Date().toISOString().slice(0, 10);
+  const unreadInquiriesCount = (data.inquiries || []).filter(
+    (i) => !(i.readBy || []).includes(user?.email)
+  ).length;
   const expiredInstallmentsCount = (data.installmentReminders || []).filter(
     (r) => r.status !== 'Cleared' && r.nextInstallmentDate <= todayStr
   ).length;
@@ -145,6 +159,9 @@ export function OfficeDashboard({ user, onLogout }) {
     : 0;
   const pendingExpensesCount = user?.role === 'accountant'
     ? data.expenses.filter((e) => e.status === 'Pending').length
+    : 0;
+  const pendingInstallmentApprovalsCount = user?.role === 'accountant'
+    ? data.sales.reduce((sum, s) => sum + (s.payments || []).filter((p) => p.approvalStatus === 'Pending').length, 0)
     : 0;
 
   return (
@@ -177,7 +194,7 @@ export function OfficeDashboard({ user, onLogout }) {
           <div className="flex flex-wrap items-center gap-2">
             {/* Sync & Utility Controls */}
             <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-1.5 py-1 dark:border-slate-700 dark:bg-slate-800/60">
-              {['manager', 'accountant'].includes(user?.role) && (
+              {['manager', 'accountant', 'customer_support'].includes(user?.role) && (
                 <NotificationsBell
                   inquiries={data.inquiries || []}
                   userEmail={user?.email}
@@ -229,10 +246,14 @@ export function OfficeDashboard({ user, onLogout }) {
               const Icon = item.icon;
               const active = activeTab === item.id;
               const count =
-                item.id === 'installments'
+                item.id === 'notifications'
+                  ? unreadInquiriesCount
+                  : item.id === 'installments'
                   ? expiredInstallmentsCount
                   : item.id === 'parts'
                   ? inTransitCount
+                  : item.id === 'sales'
+                  ? pendingInstallmentApprovalsCount
                   : item.id === 'bills'
                   ? pendingBillsCount
                   : item.id === 'expenses'
@@ -274,6 +295,15 @@ export function OfficeDashboard({ user, onLogout }) {
             onNavigateTab={setActiveTab}
             onOpenCustomer={(id) => navigate(`/office/sales/${id}`)}
             onOpenOldTractors={() => navigate('/office/old-tractors')}
+            onMarkReadInquiry={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'office' }), 'Enquiry marked as read!')}
+          />
+        )}
+
+        {activeTab === 'notifications' && allowedTabs.includes('notifications') && (
+          <SupportInquiriesView
+            inquiries={data.inquiries || []}
+            userEmail={user?.email}
+            onMarkRead={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'office' }), 'Enquiry marked as read!')}
           />
         )}
 
@@ -291,6 +321,7 @@ export function OfficeDashboard({ user, onLogout }) {
             onReconcileBank={() => handleAction(() => apiFetch('/api/sales/reconcile-bank', { method: 'POST', portal: 'office' }), 'Bank credits matched!')}
             onEditComment={(saleId, commentId, text) => handleAction(() => apiFetch(`/api/sales/${saleId}/comments/${commentId}`, { method: 'PATCH', portal: 'office', body: { text } }), 'Comment updated!')}
             onDeleteComment={(saleId, commentId) => handleAction(() => apiFetch(`/api/sales/${saleId}/comments/${commentId}`, { method: 'DELETE', portal: 'office' }), 'Comment deleted!')}
+            onApprovePayment={(saleId, paymentId, decision) => handleAction(() => apiFetch(`/api/sales/${saleId}/payments/${paymentId}/approve`, { method: 'PATCH', portal: 'office', body: { decision } }), `Installment payment ${decision.toLowerCase()} by Accountant!`)}
             onOpenCustomer={(id) => navigate(`/office/sales/${id}`)}
             onOpenOldTractors={() => navigate('/office/old-tractors')}
           />
@@ -307,6 +338,7 @@ export function OfficeDashboard({ user, onLogout }) {
             onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'office', body: form }), 'New spare part added to MongoDB!')}
             onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'office' }), 'Spare part deleted!')}
             onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'office' }), 'Stock transfer deleted!')}
+            onOpenPart={(sku) => navigate(`/office/parts/${sku}`)}
           />
         )}
 
@@ -338,6 +370,20 @@ export function OfficeDashboard({ user, onLogout }) {
             onAddInstallment={(form) => handleAction(() => apiFetch('/api/installments', { method: 'POST', portal: 'office', body: form }), 'Next installment schedule saved!')}
             onUpdateInstallment={(id, form) => handleAction(() => apiFetch(`/api/installments/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Installment reminder updated!')}
             onDeleteInstallment={(id) => handleAction(() => apiFetch(`/api/installments/${id}`, { method: 'DELETE', portal: 'office' }), 'Installment reminder deleted!')}
+          />
+        )}
+
+        {activeTab === 'staff-details' && allowedTabs.includes('staff-details') && (
+          <StaffDetailsView
+            role={user.role}
+            branchFilter={branchScope}
+            sales={data.sales}
+            staffProfiles={data.staffProfiles || []}
+            staffUsers={data.staffUsers || []}
+            onSaveStaffProfile={(form) => handleAction(() => apiFetch('/api/staff-details', { method: 'POST', portal: 'office', body: form }), 'Staff detail & salary saved!')}
+            onAddStaffPayout={(id, form) => handleAction(() => apiFetch(`/api/staff-details/${id}/payout`, { method: 'POST', portal: 'office', body: form }), 'Staff payout recorded!')}
+            onOpenCustomer={(id) => navigate(`/office/sales/${id}`)}
+            onOpenStaff={(staffId) => navigate(`/office/staff/${encodeURIComponent(staffId)}`)}
           />
         )}
 
@@ -390,6 +436,14 @@ export function OfficeDashboard({ user, onLogout }) {
           </div>
         </div>
       )}
+      <SaveCredentialsModal
+        portal="office"
+        pendingCred={pendingCred}
+        onClose={(saved) => {
+          setPendingCred(null);
+          if (saved) notify('Staff ID & Password saved for quick login!', 'success');
+        }}
+      />
     </div>
   );
 }

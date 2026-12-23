@@ -43,6 +43,7 @@ export function BillsView({
   const isOwner = role === 'owner';
   const isAccountant = role === 'accountant';
   const isPartsManager = role === 'parts_manager';
+  const canSeeMinSell = ['owner', 'accountant', 'manager'].includes(role);
   const canRolloverCash = isOwner || isAccountant;
   const canSeeTransferLedger = ['owner', 'accountant', 'manager'].includes(role);
   const canEditBills = ['owner', 'accountant', 'manager', 'storekeeper', 'parts_manager'].includes(role);
@@ -85,7 +86,7 @@ export function BillsView({
   const selectedBook = billBooks.find((b) => b.id === form.bookId);
   const formBranch = selectedBook?.branch || 'HQ';
   const selectedPart = parts.find((p) => p.sku === form.sku);
-  const minExpected = selectedPart ? selectedPart.minSellingPrice * Number(form.qty || 1) : 0;
+  const minExpected = selectedPart && selectedPart.minSellingPrice ? selectedPart.minSellingPrice * Number(form.qty || 1) : 0;
   const branchAvailStock = selectedPart?.stock?.[formBranch] ?? 0;
 
   const offlineCount = manualBills.filter((b) => b.syncStatus === 'Offline Queue').length;
@@ -580,11 +581,7 @@ export function BillsView({
                           )}
                           {isOwner && (
                             <button
-                              onClick={() => {
-                                if (window.confirm(`Delete bill ${b.bookId} #${b.serialNo}? Stock will be restored to ${b.branch}.`)) {
-                                  onDeleteBill?.(b.id);
-                                }
-                              }}
+                              onClick={() => onDeleteBill?.(b.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Bill"
                             >
@@ -776,7 +773,7 @@ export function BillsView({
                 .filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(billPartSearch.toLowerCase().trim()))
                 .map((p) => (
                   <option key={p.sku} value={p.sku}>
-                    [{p.sku}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs · Min ₹{p.minSellingPrice})
+                    [{p.sku}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs{canSeeMinSell ? ` · Min ₹${p.minSellingPrice}` : ''})
                   </option>
                 ))}
             </select>
@@ -786,7 +783,7 @@ export function BillsView({
             <input type="number" min="1" max={Math.max(1, branchAvailStock)} value={form.qty} onChange={(e) => setForm({ ...form, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </label>
           <label className="text-xs font-medium text-slate-700">
-            Total Bill Amount (Min: {formatINR(minExpected)})
+            Total Bill Amount {canSeeMinSell ? `(Min: ${formatINR(minExpected)})` : '(₹)'}
             <input
               type="number"
               min="0"

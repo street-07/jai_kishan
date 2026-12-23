@@ -348,9 +348,7 @@ export function WorkshopView({
                       {isOwner && onDeleteJobCard && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`Delete Job Card ${jc.id} (${jc.customer})?`)) onDeleteJobCard(jc.id);
-                          }}
+                          onClick={() => onDeleteJobCard(jc.id)}
                           className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                           title="Delete Job Card"
                         >
@@ -473,9 +471,7 @@ export function WorkshopView({
                           {isOwner && onDeleteScrap && (
                             <button
                               type="button"
-                              onClick={() => {
-                                if (window.confirm(`Delete scrap entry ${s.id} (${s.item})?`)) onDeleteScrap(s.id);
-                              }}
+                              onClick={() => onDeleteScrap(s.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Scrap Item"
                             >

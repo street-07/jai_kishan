@@ -66,7 +66,7 @@ export function LoginPortalSelect() {
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Showroom Command Center — Net Profit, OEM &amp; Financer Reconciliation, Fraud Alerts, Audit Log &amp; Staff Management.
+                Complete overview of Jai Kishan Traders — manage all three branches, sales performance, staff coordination &amp; showroom growth from one trusted place.
               </p>
             </div>
             <div className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-emerald-400 group-hover:translate-x-1 transition">
@@ -90,7 +90,7 @@ export function LoginPortalSelect() {
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Daily sales entry, branch billing, stock dispatch/verify, workshop scrap & customer demo inquiries.
+                Your everyday workspace for farmer deals, smooth branch billing, spare parts inventory &amp; quick customer care across every branch.
               </p>
             </div>
             <div className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-sky-400 group-hover:translate-x-1 transition">

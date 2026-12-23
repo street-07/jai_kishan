@@ -222,9 +222,7 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
                           {isOwner && onDeleteFuel && (
                             <button
                               type="button"
-                              onClick={() => {
-                                if (window.confirm(`Delete fuel log ${f.id} (${f.vehicle})?`)) onDeleteFuel(f.id);
-                              }}
+                              onClick={() => onDeleteFuel(f.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Fuel Log"
                             >

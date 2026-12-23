@@ -264,11 +264,7 @@ export function ExpensesView({
                         {isOwner && (
                           <div className="border-l border-slate-200 pl-1.5">
                             <button
-                              onClick={() => {
-                                if (window.confirm(`Delete expense ${e.id} (${formatINR(e.amount)})?`)) {
-                                  onDeleteExpense?.(e.id);
-                                }
-                              }}
+                              onClick={() => onDeleteExpense?.(e.id)}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                               title="Delete Expense"
                             >

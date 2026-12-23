@@ -8,8 +8,8 @@ import { sendAdminOtpEmail } from '../utils/mailer.js';
 
 const router = express.Router();
 
-function publicUser(u) {
-  return {
+function publicUser(u, includeSecret = false) {
+  const out = {
     id: u._id.toString(),
     name: u.name,
     email: u.email,
@@ -18,6 +18,10 @@ function publicUser(u) {
     phone: u.phone,
     active: u.active,
   };
+  if (includeSecret && u.role !== 'owner') {
+    out.visiblePassword = u.encryptedPassword || '';
+  }
+  return out;
 }
 
 async function logAuthEvent(user, action, severity = 'info') {
@@ -187,10 +191,10 @@ router.get('/me', requireAuth, (req, res) => {
   return res.json({ user: publicUser(req.user) });
 });
 
-// Owner-only: List all users
+// Owner-only: List all users (including decrypted staff password for Admin Staff & Access control)
 router.get('/users', requireAuth, requireRoles('owner'), async (_req, res) => {
   const users = await User.find().sort({ role: 1, branch: 1 });
-  return res.json({ users: users.map(publicUser) });
+  return res.json({ users: users.map((u) => publicUser(u, true)) });
 });
 
 // Owner-only: Create a new Office staff account
@@ -200,8 +204,8 @@ router.post('/users', requireAuth, requireRoles('owner'), async (req, res) => {
     if (!name || !email || !password || !role) {
       return res.status(400).json({ error: 'Name, email, password, and role are required.' });
     }
-    if (!['manager', 'accountant', 'storekeeper', 'parts_manager'].includes(role)) {
-      return res.status(400).json({ error: 'Office staff role must be manager, accountant, storekeeper, or parts_manager.' });
+    if (!['manager', 'accountant', 'storekeeper', 'parts_manager', 'customer_support'].includes(role)) {
+      return res.status(400).json({ error: 'Office staff role must be manager, accountant, storekeeper, parts_manager, or customer_support.' });
     }
     const existing = await User.findOne({ email: String(email).toLowerCase().trim() });
     if (existing) return res.status(409).json({ error: 'Email already registered.' });
@@ -211,6 +215,7 @@ router.post('/users', requireAuth, requireRoles('owner'), async (req, res) => {
       name,
       email: String(email).toLowerCase().trim(),
       passwordHash,
+      encryptedPassword: password,
       role,
       branch: branch || 'HQ',
       phone: phone || '',
@@ -218,7 +223,30 @@ router.post('/users', requireAuth, requireRoles('owner'), async (req, res) => {
     });
 
     await logAuthEvent(req.user, `Owner created office account: ${created.name} (${created.role}, ${created.branch}).`, 'info');
-    return res.status(201).json({ user: publicUser(created) });
+    return res.status(201).json({ user: publicUser(created, true) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Owner-only: Reset any staff member's password
+router.patch('/users/:id/reset-password', requireAuth, requireRoles('owner'), async (req, res) => {
+  try {
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'Staff user not found.' });
+    if (target.role === 'owner') return res.status(400).json({ error: 'Use Admin OTP reset for Owner password.' });
+
+    const newPassword = String(req.body?.newPassword || '').trim();
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+
+    target.passwordHash = await bcrypt.hash(newPassword, 10);
+    target.encryptedPassword = newPassword;
+    await target.save();
+
+    await logAuthEvent(req.user, `Admin reset login password for staff ${target.name} (${target.email}).`, 'warning');
+    return res.json({ user: publicUser(target, true) });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -233,7 +261,7 @@ router.patch('/users/:id/toggle', requireAuth, requireRoles('owner'), async (req
   target.active = !target.active;
   await target.save();
   await logAuthEvent(req.user, `Owner ${target.active ? 'REACTIVATED' : 'REVOKED ACCESS'} for ${target.name} (${target.email}).`, target.active ? 'info' : 'warning');
-  return res.json({ user: publicUser(target) });
+  return res.json({ user: publicUser(target, true) });
 });
 
 export default router;

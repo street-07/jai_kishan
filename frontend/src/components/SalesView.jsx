@@ -19,6 +19,7 @@ import {
   Tractor,
   Trash2,
   UserCheck,
+  XCircle,
 } from 'lucide-react';
 import { Badge, Card, RbacHiddenPill, SectionHeader } from './UI';
 import { Modal } from './Modal';
@@ -31,7 +32,7 @@ function computeDealFinancials(s) {
   const exchangeDeduct = s.exchangeTractor ? Number(s.exchangeDetails?.valuationAmount || 0) : 0;
   const netPayable = Math.max(0, salePrice - exchangeDeduct);
   const totalPaid = (s.payments || [])
-    .filter((p) => p.mode !== 'Exchange Adjustment')
+    .filter((p) => p.mode !== 'Exchange Adjustment' && (p.approvalStatus || 'Approved') === 'Approved')
     .reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const balanceDue = Math.max(0, netPayable - totalPaid);
   return { salePrice, exchangeDeduct, netPayable, totalPaid, balanceDue };
@@ -52,8 +53,10 @@ export function SalesView({
   onOpenOldTractors,
   onEditComment,
   onDeleteComment,
+  onApprovePayment,
 }) {
   const isOwner = role === 'owner';
+  const isAccountant = role === 'accountant';
   const canEditComments = role === 'owner' || role === 'manager';
   const canSeeMargin = role === 'owner';
   const canSeePayouts = role === 'owner' || role === 'accountant';
@@ -183,6 +186,18 @@ export function SalesView({
       return true;
     });
   }, [oldTractors, exchangeFilter, branchFilter, dateFrom, dateTo]);
+
+  const pendingPaymentsList = useMemo(() => {
+    const out = [];
+    filteredSales.forEach((s) => {
+      (s.payments || []).forEach((p) => {
+        if (p.mode !== 'Exchange Adjustment' && p.approvalStatus === 'Pending') {
+          out.push({ saleId: s.id, customer: s.customer, model: s.model, branch: s.branch, payment: p });
+        }
+      });
+    });
+    return out;
+  }, [filteredSales]);
 
   const salesPage = usePagination(filteredSales, 10);
   const reconPage = usePagination(filteredSales, 10);
@@ -423,6 +438,70 @@ export function SalesView({
             </Card>
           )}
 
+          {/* Pending Accountant Approval Queue for Tractor Installment Payments */}
+          {pendingPaymentsList.length > 0 && (
+            <Card className="overflow-hidden border-amber-300 bg-amber-50/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-100/60 px-5 py-3">
+                <div>
+                  <h4 className="text-xs font-extrabold text-amber-950">
+                    ⏳ Pending Installment Payments Waiting Accountant Approval ({pendingPaymentsList.length})
+                  </h4>
+                  <p className="text-[11px] text-amber-800">
+                    Jab Accountant Approve karega, tabhi ye amount Paid Received me judega aur Balance Due se deduct hoga.
+                  </p>
+                </div>
+                <Badge tone="amber">{pendingPaymentsList.length} Pending</Badge>
+              </div>
+              <div className="divide-y divide-amber-200/70 tabular-nums">
+                {pendingPaymentsList.map(({ saleId, customer, model, branch, payment }) => (
+                  <div key={`${saleId}-${payment.id}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-xs">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-slate-900">{saleId}</span>
+                        <span className="font-bold text-slate-900">{customer}</span>
+                        <Badge tone="slate">{branch}</Badge>
+                        <Badge tone="blue">{payment.mode}</Badge>
+                        <span className="text-[11px] text-slate-500">{model} · {payment.date}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        By: {payment.receivedBy || 'Manager'} {payment.referenceNo ? `· Ref: ${payment.referenceNo}` : ''}{' '}
+                        {payment.note ? `· "${payment.note}"` : ''}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-extrabold text-amber-900">{formatINR(payment.amount)}</span>
+                      {isAccountant && onApprovePayment && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onApprovePayment(saleId, payment.id, 'Approved')}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onApprovePayment(saleId, payment.id, 'Rejected')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Reject
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenCustomer?.(saleId)}
+                        className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-50"
+                      >
+                        Open File →
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
           {/* Sales Deals List */}
           <div className="grid grid-cols-1 gap-4">
             {salesPage.paginatedItems.length === 0 ? (
@@ -606,9 +685,14 @@ export function SalesView({
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="inline-flex items-center gap-1.5 text-slate-700">
                           <CreditCard className="h-3.5 w-3.5 text-sky-600" />
-                          Paid: <strong className="text-emerald-700">{formatINR(totalPaid)}</strong> ({(s.payments || []).length} inst.) · Due:{' '}
+                          Approved Paid: <strong className="text-emerald-700">{formatINR(totalPaid)}</strong> ({(s.payments || []).length} inst.) · Due:{' '}
                           <strong className={balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatINR(balanceDue)}</strong>
                         </span>
+                        {(s.payments || []).some((p) => p.approvalStatus === 'Pending') && (
+                          <Badge tone="amber">
+                            {(s.payments || []).filter((p) => p.approvalStatus === 'Pending').length} Pending Approval
+                          </Badge>
+                        )}
                       </div>
                     </div>
 
@@ -631,9 +715,7 @@ export function SalesView({
                                 <Edit3 className="h-3 w-3" /> Edit
                               </button>
                               <button
-                                onClick={() => {
-                                  if (window.confirm('Delete this comment?')) onDeleteComment?.(s.id, cmtId);
-                                }}
+                                onClick={() => onDeleteComment?.(s.id, cmtId)}
                                 className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
                                 title="Delete Comment"
                               >

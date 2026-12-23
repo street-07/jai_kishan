@@ -8,7 +8,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true },
     role: {
       type: String,
-      enum: ['owner', 'manager', 'accountant', 'storekeeper', 'parts_manager', 'mechanic'],
+      enum: ['owner', 'manager', 'accountant', 'storekeeper', 'parts_manager', 'customer_support', 'mechanic'],
       required: true,
     },
     branch: {
@@ -18,6 +18,7 @@ const userSchema = new mongoose.Schema(
     },
     active: { type: Boolean, default: true },
     phone: { type: String, default: '' },
+    encryptedPassword: { type: String, default: '' },
   },
   { timestamps: true }
 );
@@ -59,6 +60,9 @@ const salePaymentSchema = new mongoose.Schema(
     referenceNo: { type: String, default: '' },
     receivedBy: { type: String, default: '' },
     note: { type: String, default: '' },
+    approvalStatus: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Approved' },
+    approvedBy: { type: String, default: '' },
+    approvedAt: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -174,7 +178,11 @@ const partSchema = new mongoose.Schema({
   fastMoving: Boolean,
   highValue: Boolean,
   stock: { HQ: { type: Number, default: 0 }, B1: { type: Number, default: 0 }, B2: { type: Number, default: 0 } },
+  ph: { HQ: { type: Number, default: 0 }, B1: { type: Number, default: 0 }, B2: { type: Number, default: 0 } },
   inTransit: { HQ: { type: Number, default: 0 }, B1: { type: Number, default: 0 }, B2: { type: Number, default: 0 } },
+  location: { type: String, default: '' },
+  supplier: { type: String, default: '' },
+  partNotes: { type: String, default: '' },
 });
 
 const transferSchema = new mongoose.Schema(
@@ -445,8 +453,40 @@ const dismissedAlertSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const staffPayoutSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    date: { type: String, required: true },
+    type: { type: String, enum: ['Salary', 'Commission', 'Bonus', 'Advance'], default: 'Salary' },
+    amount: { type: Number, required: true },
+    mode: { type: String, default: 'Bank NEFT' },
+    note: { type: String, default: '' },
+    recordedBy: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const staffProfileSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    empCode: { type: String, default: '' },
+    name: { type: String, required: true, trim: true },
+    role: { type: String, default: 'Salesman' },
+    branch: { type: String, default: 'HQ' },
+    phone: { type: String, default: '' },
+    email: { type: String, default: '' },
+    joiningDate: { type: String, default: '' },
+    baseSalary: { type: Number, default: 0 },
+    commissionRateNote: { type: String, default: '' },
+    notes: { type: String, default: '' },
+    payouts: { type: [staffPayoutSchema], default: [] },
+  },
+  { timestamps: true }
+);
+
 // AES-256-GCM field-level encryption at rest in MongoDB for sensitive PII & contact/KYC fields
-userSchema.plugin(encryptFieldsPlugin, ['phone']);
+userSchema.plugin(encryptFieldsPlugin, ['phone', 'encryptedPassword']);
+staffProfileSchema.plugin(encryptFieldsPlugin, ['phone']);
 brokerSchema.plugin(encryptFieldsPlugin, ['phone', 'pan', 'bankLast4']);
 saleSchema.plugin(encryptFieldsPlugin, [
   'phone',
@@ -485,3 +525,4 @@ export const DailyCashSnapshot = mongoose.model('DailyCashSnapshot', dailyCashSn
 export const OtpReset = mongoose.model('OtpReset', otpResetSchema);
 export const InstallmentReminder = mongoose.model('InstallmentReminder', installmentReminderSchema);
 export const DismissedAlert = mongoose.model('DismissedAlert', dismissedAlertSchema);
+export const StaffProfile = mongoose.model('StaffProfile', staffProfileSchema);

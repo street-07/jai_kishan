@@ -20,6 +20,7 @@ import {
   Trash2,
   User,
   UserCheck,
+  XCircle,
 } from 'lucide-react';
 import { Badge, Card, RbacHiddenPill } from './UI';
 import { Modal } from './Modal';
@@ -48,6 +49,7 @@ export function CustomerDetailView({
   onEditComment,
   onDeleteComment,
   onAddPayment,
+  onApprovePayment,
   onAddInstallment,
   onUpdateInstallment,
   onDeleteInstallment,
@@ -56,10 +58,12 @@ export function CustomerDetailView({
 }) {
   const canEdit = role === 'owner' || role === 'manager';
   const isOwner = role === 'owner';
+  const isAccountant = role === 'accountant';
   const canSeeMargin = role === 'owner';
   const canSeePayouts = role === 'owner' || role === 'accountant';
 
   const [editModal, setEditModal] = useState(null); // 'customer' | 'salesman' | 'broker' | 'exchange' | 'payment'
+  const [modalBusy, setModalBusy] = useState(false);
   const [custForm, setCustForm] = useState({});
   const [smForm, setSmForm] = useState({});
   const [brkForm, setBrkForm] = useState({});
@@ -92,7 +96,10 @@ export function CustomerDetailView({
   const exchangeDeduction = sale.exchangeTractor ? Number(sale.exchangeDetails?.valuationAmount || 0) : 0;
   const netPayable = Math.max(0, Number(sale.salePrice || 0) - exchangeDeduction);
   const totalPaid = payments
-    .filter((p) => p.mode !== 'Exchange Adjustment')
+    .filter((p) => p.mode !== 'Exchange Adjustment' && (p.approvalStatus || 'Approved') === 'Approved')
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const pendingPaymentAmt = payments
+    .filter((p) => p.mode !== 'Exchange Adjustment' && p.approvalStatus === 'Pending')
     .reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const balanceDue = Math.max(0, netPayable - totalPaid);
   const paidPct = netPayable > 0 ? Math.min(100, Math.round((totalPaid / netPayable) * 100)) : 0;
@@ -178,40 +185,70 @@ export function CustomerDetailView({
 
   const submitCustomer = async (e) => {
     e.preventDefault();
-    const ok = await onSaveDetails(sale.id, { customerProfile: custForm });
-    if (ok) setEditModal(null);
+    if (modalBusy) return;
+    setModalBusy(true);
+    try {
+      const ok = await onSaveDetails(sale.id, { customerProfile: custForm });
+      if (ok) setEditModal(null);
+    } finally {
+      setModalBusy(false);
+    }
   };
 
   const submitSalesman = async (e) => {
     e.preventDefault();
-    const ok = await onSaveDetails(sale.id, { salesman: smForm });
-    if (ok) setEditModal(null);
+    if (modalBusy) return;
+    setModalBusy(true);
+    try {
+      const ok = await onSaveDetails(sale.id, { salesman: smForm });
+      if (ok) setEditModal(null);
+    } finally {
+      setModalBusy(false);
+    }
   };
 
   const submitBroker = async (e) => {
     e.preventDefault();
-    const ok = await onSaveDetails(sale.id, { brokerDetails: brkForm });
-    if (ok) setEditModal(null);
+    if (modalBusy) return;
+    setModalBusy(true);
+    try {
+      const ok = await onSaveDetails(sale.id, { brokerDetails: brkForm });
+      if (ok) setEditModal(null);
+    } finally {
+      setModalBusy(false);
+    }
   };
 
   const submitExchange = async (e) => {
     e.preventDefault();
-    const ok = await onSaveDetails(sale.id, { exchangeTractor: true, exchangeDetails: excForm });
-    if (ok) setEditModal(null);
+    if (modalBusy) return;
+    setModalBusy(true);
+    try {
+      const ok = await onSaveDetails(sale.id, { exchangeTractor: true, exchangeDetails: excForm });
+      if (ok) setEditModal(null);
+    } finally {
+      setModalBusy(false);
+    }
   };
 
   const submitPayment = async (e) => {
     e.preventDefault();
-    const ok = await onAddPayment(sale.id, payForm);
-    if (ok) {
-      setEditModal(null);
-      setPayForm({
-        date: new Date().toISOString().slice(0, 10),
-        amount: '',
-        mode: 'UPI',
-        referenceNo: '',
-        note: '',
-      });
+    if (modalBusy) return;
+    setModalBusy(true);
+    try {
+      const ok = await onAddPayment(sale.id, payForm);
+      if (ok) {
+        setEditModal(null);
+        setPayForm({
+          date: new Date().toISOString().slice(0, 10),
+          amount: '',
+          mode: 'UPI',
+          referenceNo: '',
+          note: '',
+        });
+      }
+    } finally {
+      setModalBusy(false);
     }
   };
 
@@ -296,8 +333,11 @@ export function CustomerDetailView({
               <div className="mt-0.5 text-lg font-extrabold text-sky-200">{formatINR(netPayable)}</div>
             </div>
             <div className="rounded-xl bg-emerald-950/60 p-3 border border-emerald-700/50">
-              <div className="text-[11px] text-emerald-300">Paid Received ({paidPct}%)</div>
+              <div className="text-[11px] text-emerald-300">Approved Paid ({paidPct}%)</div>
               <div className="mt-0.5 text-lg font-extrabold text-emerald-300">{formatINR(totalPaid)}</div>
+              {pendingPaymentAmt > 0 && (
+                <div className="text-[10px] font-semibold text-amber-300">Pending Approval: {formatINR(pendingPaymentAmt)}</div>
+              )}
             </div>
             <div className={`rounded-xl p-3 border ${balanceDue > 0 ? 'bg-rose-950/60 border-rose-700/50' : 'bg-slate-800/80 border-slate-700'}`}>
               <div className={`text-[11px] ${balanceDue > 0 ? 'text-rose-300' : 'text-slate-400'}`}>Balance Due</div>
@@ -509,9 +549,7 @@ export function CustomerDetailView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm('Delete this comment?')) onDeleteComment?.(sale.id, c.id);
-                          }}
+                          onClick={() => onDeleteComment?.(sale.id, c.id)}
                           className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
                           title="Delete Comment"
                         >
@@ -559,9 +597,7 @@ export function CustomerDetailView({
             {canEdit && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Delete this comment?')) onDeleteComment?.(sale.id, 'legacy');
-                }}
+                onClick={() => onDeleteComment?.(sale.id, 'legacy')}
                 className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
               >
                 <Trash2 className="h-3 w-3 inline mr-0.5" />Delete
@@ -624,48 +660,84 @@ export function CustomerDetailView({
                 <th className="px-4 py-3">Ref / UTR / Cheque No.</th>
                 <th className="px-4 py-3">Received By</th>
                 <th className="px-4 py-3">Note</th>
+                <th className="px-4 py-3">Accountant Approval</th>
                 <th className="px-4 py-3 text-right">Amount</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
               {payments.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan="7" className="px-4 py-8 text-center text-slate-500">
                     No installment payments logged yet.
                   </td>
                 </tr>
               ) : (
-                paymentsPage.paginatedItems.map((p, idx) => (
-                  <tr key={p.id || idx} className="hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <div className="font-mono font-bold text-slate-900">#{paymentsPage.startIndex + idx + 1} · {p.date}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge
-                        tone={
-                          p.mode === 'Cash'
-                            ? 'amber'
-                            : p.mode === 'Exchange Adjustment'
-                            ? 'violet'
-                            : p.mode === 'Finance Disbursal'
-                            ? 'blue'
-                            : 'green'
-                        }
-                      >
-                        {p.mode}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-slate-700">{p.referenceNo || '—'}</td>
-                    <td className="px-4 py-3 text-slate-700">{p.receivedBy || '—'}</td>
-                    <td className="px-4 py-3 text-slate-500">{p.note || '—'}</td>
-                    <td className="px-4 py-3 text-right text-sm font-extrabold text-emerald-700">{formatINR(p.amount)}</td>
-                  </tr>
-                ))
+                paymentsPage.paginatedItems.map((p, idx) => {
+                  const pStatus = p.approvalStatus || 'Approved';
+                  return (
+                    <tr key={p.id || idx} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-bold text-slate-900">#{paymentsPage.startIndex + idx + 1} · {p.date}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge
+                          tone={
+                            p.mode === 'Cash'
+                              ? 'amber'
+                              : p.mode === 'Exchange Adjustment'
+                              ? 'violet'
+                              : p.mode === 'Finance Disbursal'
+                              ? 'blue'
+                              : 'green'
+                          }
+                        >
+                          {p.mode}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-slate-700">{p.referenceNo || '—'}</td>
+                      <td className="px-4 py-3 text-slate-700">{p.receivedBy || '—'}</td>
+                      <td className="px-4 py-3 text-slate-500">{p.note || '—'}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge tone={pStatus === 'Approved' ? 'green' : pStatus === 'Rejected' ? 'red' : 'amber'}>
+                            {pStatus === 'Approved' ? 'Approved' : pStatus === 'Rejected' ? 'Rejected' : 'Pending Approval'}
+                          </Badge>
+                          {isAccountant && pStatus !== 'Approved' && (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onApprovePayment?.(sale.id, p.id, 'Approved')}
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700"
+                                title="Approve Payment"
+                              >
+                                <CheckCircle2 className="h-3 w-3" /> Approve
+                              </button>
+                              {pStatus === 'Pending' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onApprovePayment?.(sale.id, p.id, 'Rejected')}
+                                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                                  title="Reject Payment"
+                                >
+                                  <XCircle className="h-3 w-3" /> Reject
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {p.approvedBy && (
+                          <div className="mt-0.5 text-[10px] text-slate-500">by {p.approvedBy}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right text-sm font-extrabold text-emerald-700">{formatINR(p.amount)}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
             <tfoot className="border-t-2 border-slate-200 bg-slate-50 text-xs font-extrabold tabular-nums">
               <tr>
-                <td colSpan="5" className="px-4 py-3 text-right text-slate-600">Total Paid / Balance Remaining</td>
+                <td colSpan="6" className="px-4 py-3 text-right text-slate-600">Total Paid / Balance Remaining</td>
                 <td className="px-4 py-3 text-right">
                   <span className="text-emerald-700">{formatINR(totalPaid)}</span>
                   <span className="mx-1.5 text-slate-300">|</span>
@@ -765,9 +837,7 @@ export function CustomerDetailView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (window.confirm('Delete this next installment schedule?')) onDeleteInstallment?.(rem.id);
-                        }}
+                        onClick={() => onDeleteInstallment?.(rem.id)}
                         className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                         title="Delete Installment Schedule"
                       >
@@ -792,23 +862,29 @@ export function CustomerDetailView({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            let ok;
-            if (editInstTarget) {
-              ok = await onUpdateInstallment?.(editInstTarget.id, nextInstForm);
-            } else {
-              ok = await onAddInstallment?.({
-                saleId: sale.id,
-                customer: sale.customer,
-                phone: sale.phone || '',
-                tractorModel: sale.model,
-                vehicleNo: sale.vehicleNo || '',
-                branch: sale.branch,
-                nextInstallmentDate: nextInstForm.nextInstallmentDate,
-                amountDue: Number(nextInstForm.amountDue || 0),
-                message: nextInstForm.message,
-              });
+            if (modalBusy) return;
+            setModalBusy(true);
+            try {
+              let ok;
+              if (editInstTarget) {
+                ok = await onUpdateInstallment?.(editInstTarget.id, nextInstForm);
+              } else {
+                ok = await onAddInstallment?.({
+                  saleId: sale.id,
+                  customer: sale.customer,
+                  phone: sale.phone || '',
+                  tractorModel: sale.model,
+                  vehicleNo: sale.vehicleNo || '',
+                  branch: sale.branch,
+                  nextInstallmentDate: nextInstForm.nextInstallmentDate,
+                  amountDue: Number(nextInstForm.amountDue || 0),
+                  message: nextInstForm.message,
+                });
+              }
+              if (ok !== false) setNextInstModal(false);
+            } finally {
+              setModalBusy(false);
             }
-            if (ok !== false) setNextInstModal(false);
           }}
           className="space-y-3"
         >
@@ -987,7 +1063,7 @@ export function CustomerDetailView({
           <label className="text-xs font-medium text-slate-700 sm:col-span-2">Vehicle Number (Optional)<input value={custForm.vehicleNo || ''} onChange={(e) => setCustForm({ ...custForm, vehicleNo: e.target.value.toUpperCase() })} placeholder="MP-15-TR-XXXX" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" /></label>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditModal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Save Customer Profile</button>
+            <button type="submit" disabled={modalBusy} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{modalBusy ? 'Saving...' : 'Save Customer Profile'}</button>
           </div>
         </form>
       </Modal>
@@ -1002,7 +1078,7 @@ export function CustomerDetailView({
           <label className="text-xs font-medium text-slate-700">Paid Date<input type="date" value={smForm.commissionPaidDate || ''} onChange={(e) => setSmForm({ ...smForm, commissionPaidDate: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" /></label>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditModal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Save Salesman Commission</button>
+            <button type="submit" disabled={modalBusy} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{modalBusy ? 'Saving...' : 'Save Salesman Commission'}</button>
           </div>
         </form>
       </Modal>
@@ -1019,7 +1095,7 @@ export function CustomerDetailView({
           <label className="text-xs font-medium text-slate-700 sm:col-span-2">Notes<textarea rows="2" value={brkForm.notes || ''} onChange={(e) => setBrkForm({ ...brkForm, notes: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" /></label>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditModal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Save Broker Details</button>
+            <button type="submit" disabled={modalBusy} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{modalBusy ? 'Saving...' : 'Save Broker Details'}</button>
           </div>
         </form>
       </Modal>
@@ -1033,7 +1109,7 @@ export function CustomerDetailView({
           <label className="text-xs font-medium text-slate-700 sm:col-span-2">Note / Installment Detail<input value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} placeholder="e.g. 3rd installment balance payment" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" /></label>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditModal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Record Installment Payment</button>
+            <button type="submit" disabled={modalBusy} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{modalBusy ? 'Saving...' : 'Record Installment Payment'}</button>
           </div>
         </form>
       </Modal>
@@ -1054,7 +1130,7 @@ export function CustomerDetailView({
           <label className="text-xs font-medium text-slate-700 sm:col-span-2">Notes (RC, Tyres, Photos)<textarea rows="2" value={excForm.notes || ''} onChange={(e) => setExcForm({ ...excForm, notes: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" /></label>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditModal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white">Save Exchange Tractor</button>
+            <button type="submit" disabled={modalBusy} className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{modalBusy ? 'Saving...' : 'Save Exchange Tractor'}</button>
           </div>
         </form>
       </Modal>
