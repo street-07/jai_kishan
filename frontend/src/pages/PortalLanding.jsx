@@ -555,8 +555,16 @@ export function PortalLanding() {
               <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                 <div>
-                  <div className="font-bold text-white">Main Office (District HQ)</div>
-                  <div className="text-slate-400">NH-86 Highway, Near Krishi Mandi Gate, District HQ · Open 9:00 AM – 7:30 PM</div>
+                  <div className="font-bold text-white">Main HQ — Jai Kishan Traders</div>
+                  <div className="text-slate-400">Near Bazar Samiti, Ranchi Patna Road, Hazaribagh, Jharkhand, 825301 · Open 9:00 AM – 7:30 PM</div>
+                  <a
+                    href="https://maps.app.goo.gl/2L29fm2hmqhZQ6tW8"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 hover:underline"
+                  >
+                    Open Showroom Location on Google Maps <ArrowRight className="h-3 w-3" />
+                  </a>
                 </div>
               </div>
               <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5">
