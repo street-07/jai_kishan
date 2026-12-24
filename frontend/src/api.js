@@ -200,10 +200,19 @@ function describeMutation(method, path, body) {
     if (body?.nextInstallmentDate) lines.push(`Next Date: ${body.nextInstallmentDate}`);
     if (body?.amountDue !== undefined) lines.push(`Amount Due: ₹${Number(body.amountDue).toLocaleString('en-IN')}`);
   } else if (path.startsWith('/api/auth/users')) {
-    title = path.includes('reset-password') ? 'Confirm Reset Staff Password' : path.includes('toggle') ? 'Confirm Staff Access Change' : 'Confirm Create Staff Account';
-    if (body?.name) lines.push(`Staff: ${body.name} (${body.role || ''})`);
-    if (body?.email) lines.push(`Email: ${body.email}`);
+    title = isDelete
+      ? 'Confirm Delete Employee Login Account'
+      : path.includes('reset-password')
+      ? 'Confirm Reset Staff Password'
+      : path.includes('toggle')
+      ? 'Confirm Staff Access Change'
+      : method === 'PATCH'
+      ? 'Confirm Update Employee Account'
+      : 'Confirm Create Employee ID & Password';
+    if (body?.name) lines.push(`Employee: ${body.name}${body.role ? ` (${body.role})` : ''}`);
+    if (body?.email) lines.push(`Login ID: ${body.email}`);
     if (body?.newPassword) lines.push('New password will be saved and encrypted.');
+    if (isDelete) lines.push('Is employee ka login ID & password permanently delete ho jayega.');
   } else if (path.startsWith('/api/fuel')) {
     title = isDelete ? 'Confirm Delete Fuel Log' : 'Confirm Save Fuel Entry';
     if (body?.vehicle) lines.push(`Vehicle: ${body.vehicle}`);

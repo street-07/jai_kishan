@@ -7,6 +7,13 @@ export function getSavedCredentials(portal) {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.email || !parsed?.password) return null;
+    if (portal === 'office') {
+      const ownerRaw = localStorage.getItem(`${SAVED_CREDS_PREFIX}owner`);
+      const ownerParsed = ownerRaw ? JSON.parse(ownerRaw) : null;
+      if (ownerParsed?.email && parsed.email.toLowerCase() === ownerParsed.email.toLowerCase()) {
+        return null;
+      }
+    }
     return parsed;
   } catch {
     return null;
@@ -21,20 +28,9 @@ export function saveCredentials(portal, { email, password, name }) {
     name: String(name || ''),
     savedAt: new Date().toISOString(),
   };
+  // Strictly isolated per-portal storage; do NOT push into shared browser PasswordCredential manager
+  // so Admin credentials never autofill into Office Staff login or Staff Creation forms.
   localStorage.setItem(`${SAVED_CREDS_PREFIX}${portal}`, JSON.stringify(payload));
-  // Also trigger browser native PasswordCredential API when supported
-  try {
-    if (typeof window !== 'undefined' && window.PasswordCredential && navigator.credentials?.store) {
-      const cred = new window.PasswordCredential({
-        id: payload.email,
-        password: payload.password,
-        name: payload.name || payload.email,
-      });
-      navigator.credentials.store(cred).catch(() => {});
-    }
-  } catch {
-    // Ignore browser credential store unsupported errors
-  }
 }
 
 export function clearSavedCredentials(portal) {

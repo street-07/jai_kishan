@@ -523,7 +523,9 @@ export function OwnerDashboard({ user, onLogout }) {
           {activeTab === 'staff' && (
             <StaffView
               users={users}
-              onCreateUser={(form) => handleAction(() => apiFetch('/api/auth/users', { method: 'POST', portal: 'owner', body: form }), 'Office staff account created in MongoDB!', true)}
+              onCreateUser={(form) => handleAction(() => apiFetch('/api/auth/users', { method: 'POST', portal: 'owner', body: form }), 'Employee login created in MongoDB!', true)}
+              onUpdateUser={(id, form) => handleAction(() => apiFetch(`/api/auth/users/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Employee account updated!', true)}
+              onDeleteUser={(u) => handleAction(() => apiFetch(`/api/auth/users/${u.id}`, { method: 'DELETE', portal: 'owner', body: { name: u.name, email: u.email, role: u.role } }), `Employee ${u.name} deleted permanently!`, true)}
               onToggleUser={(id) => handleAction(() => apiFetch(`/api/auth/users/${id}/toggle`, { method: 'PATCH', portal: 'owner' }), 'Staff access updated!', true)}
               onResetPassword={(id, newPassword) => handleAction(() => apiFetch(`/api/auth/users/${id}/reset-password`, { method: 'PATCH', portal: 'owner', body: { newPassword } }), 'Staff password updated!', true)}
             />

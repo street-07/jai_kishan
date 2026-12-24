@@ -8,9 +8,9 @@ import { clearSavedCredentials, getSavedCredentials, markPendingSavePrompt } fro
 
 export function OwnerLogin({ onAuthSuccess }) {
   const navigate = useNavigate();
-  const savedCred = getSavedCredentials('owner');
-  const [email, setEmail] = useState(savedCred?.email || 'ujjwalmehta187@gmail.com');
-  const [password, setPassword] = useState(savedCred?.password || 'owner123');
+  const [savedCred, setSavedCred] = useState(() => getSavedCredentials('owner'));
+  const [email, setEmail] = useState(savedCred?.email || '');
+  const [password, setPassword] = useState(savedCred?.password || '');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -18,7 +18,7 @@ export function OwnerLogin({ onAuthSuccess }) {
   // Admin Forgot Password (Email OTP via Nodemailer)
   const [forgotOpen, setForgotOpen] = useState(false);
   const [otpStep, setOtpStep] = useState(1); // 1=email, 2=verify otp, 3=new password
-  const [resetEmail, setResetEmail] = useState('ujjwalmehta187@gmail.com');
+  const [resetEmail, setResetEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -48,7 +48,7 @@ export function OwnerLogin({ onAuthSuccess }) {
   };
 
   const openForgot = () => {
-    setResetEmail(email || 'ujjwalmehta187@gmail.com');
+    setResetEmail(email || '');
     setOtpStep(1);
     setOtpCode('');
     setNewPassword('');
@@ -169,16 +169,18 @@ export function OwnerLogin({ onAuthSuccess }) {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} autoComplete="on" className="mt-5 space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="mt-5 space-y-4">
               <label className="block text-xs font-semibold text-slate-200">
                 Admin Email
                 <input
                   type="email"
-                  name="username"
-                  autoComplete="username"
+                  name="owner_admin_email"
+                  autoComplete="off"
+                  data-lpignore="true"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter Admin Email"
                   className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
                 />
               </label>
@@ -188,11 +190,13 @@ export function OwnerLogin({ onAuthSuccess }) {
                 <div className="relative mt-1.5">
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    name="password"
-                    autoComplete="current-password"
+                    name="owner_admin_secret"
+                    autoComplete="new-password"
+                    data-lpignore="true"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter Password"
                     className="w-full rounded-xl border border-slate-700 bg-slate-950/80 pl-3.5 pr-10 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
                   />
                   <button
@@ -230,14 +234,21 @@ export function OwnerLogin({ onAuthSuccess }) {
               {savedCred && (
                 <div className="mb-2 flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-950/50 px-2.5 py-1.5 text-[11px] text-emerald-300">
                   <span>Saved Login Loaded ({savedCred.email})</span>
-                  <button type="button" onClick={() => { clearSavedCredentials('owner'); setPassword(''); }} className="text-rose-300 hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearSavedCredentials('owner');
+                      setSavedCred(null);
+                      setEmail('');
+                      setPassword('');
+                    }}
+                    className="text-rose-300 hover:underline"
+                  >
                     Forget
                   </button>
                 </div>
               )}
-              <div className="font-semibold text-slate-300">Demo Admin Credentials:</div>
-              <div className="mt-1 font-mono text-emerald-300">ujjwalmehta187@gmail.com / owner123</div>
-              <div className="mt-2 border-t border-slate-800 pt-2">
+              <div className="text-center">
                 Office staff ho?{' '}
                 <Link to="/office/login" className="font-semibold text-sky-400 underline">
                   Go to Office Staff Portal →

@@ -5,20 +5,11 @@ import { apiFetch, setToken } from '../api';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { clearSavedCredentials, getSavedCredentials, markPendingSavePrompt } from '../utils/credentialStore';
 
-const DEMO_ACCOUNTS = [
-  { label: 'Showroom Manager', email: 'manager@tractorops.in', branch: 'All Offices' },
-  { label: 'Accountant', email: 'accountant@tractorops.in', branch: 'All Offices' },
-  { label: 'Branch 1 Storekeeper', email: 'store1@tractorops.in', branch: 'Branch 1' },
-  { label: 'Branch 2 Storekeeper', email: 'store2@tractorops.in', branch: 'Branch 2' },
-  { label: 'Parts Manager', email: 'parts@tractorops.in', branch: 'Parts & Billing' },
-  { label: 'Customer Support', email: 'support@tractorops.in', branch: 'Inquiries & Installments' },
-];
-
 export function OfficeLogin({ onAuthSuccess }) {
   const navigate = useNavigate();
-  const savedCred = getSavedCredentials('office');
-  const [email, setEmail] = useState(savedCred?.email || 'manager@tractorops.in');
-  const [password, setPassword] = useState(savedCred?.password || 'office123');
+  const [savedCred, setSavedCred] = useState(() => getSavedCredentials('office'));
+  const [email, setEmail] = useState(savedCred?.email || '');
+  const [password, setPassword] = useState(savedCred?.password || '');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -92,16 +83,18 @@ export function OfficeLogin({ onAuthSuccess }) {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} autoComplete="on" className="mt-5 space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="mt-5 space-y-4">
               <label className="block text-xs font-semibold text-slate-700">
                 Staff Email
                 <input
                   type="email"
-                  name="username"
-                  autoComplete="username"
+                  name="office_staff_email"
+                  autoComplete="off"
+                  data-lpignore="true"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter Staff Email"
                   className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-600"
                 />
               </label>
@@ -111,11 +104,13 @@ export function OfficeLogin({ onAuthSuccess }) {
                 <div className="relative mt-1.5">
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    name="password"
-                    autoComplete="current-password"
+                    name="office_staff_secret"
+                    autoComplete="new-password"
+                    data-lpignore="true"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter Password"
                     className="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-600"
                   />
                   <button
@@ -139,36 +134,25 @@ export function OfficeLogin({ onAuthSuccess }) {
               </button>
             </form>
 
-            {/* Quick Demo Switchers */}
             <div className="mt-5 border-t border-slate-100 pt-4">
               {savedCred && (
                 <div className="mb-3 flex items-center justify-between rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-900">
                   <span>Saved: {savedCred.email}</span>
-                  <button type="button" onClick={() => { clearSavedCredentials('office'); setPassword(''); }} className="text-rose-600 hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearSavedCredentials('office');
+                      setSavedCred(null);
+                      setEmail('');
+                      setPassword('');
+                    }}
+                    className="text-rose-600 hover:underline"
+                  >
                     Forget
                   </button>
                 </div>
               )}
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                Quick Demo Staff Accounts (Password: <span className="font-mono text-slate-700">office123</span>)
-              </p>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => { setEmail(acc.email); setPassword('office123'); setError(''); }}
-                    className={`rounded-lg border px-2.5 py-2 text-left transition ${email === acc.email
-                      ? 'border-sky-400 bg-sky-50 text-sky-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
-                  >
-                    <div className="text-[11px] font-bold">{acc.label}</div>
-                    <div className="text-[10px] text-slate-500">{acc.branch}</div>
-                  </button>
-                ))}
-              </div>
-              <div className="mt-3 text-center text-[11px] text-slate-500">
+              <div className="text-center text-[11px] text-slate-500">
                 Showroom Admin?{' '}
                 <Link to="/owner/login" className="font-semibold text-emerald-700 underline">
                   Open Admin Portal →

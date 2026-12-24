@@ -252,6 +252,55 @@ router.patch('/users/:id/reset-password', requireAuth, requireRoles('owner'), as
   }
 });
 
+// Owner-only: Edit a staff account's name, email, role, branch, or phone
+router.patch('/users/:id', requireAuth, requireRoles('owner'), async (req, res) => {
+  try {
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+
+    const { name, email, role, branch, phone } = req.body || {};
+    if (name !== undefined && String(name).trim()) target.name = String(name).trim();
+    if (phone !== undefined) target.phone = String(phone).trim();
+    if (target.role !== 'owner') {
+      if (email !== undefined && String(email).trim()) {
+        const cleanEmail = String(email).toLowerCase().trim();
+        const dup = await User.findOne({ email: cleanEmail, _id: { $ne: target._id } });
+        if (dup) return res.status(409).json({ error: 'Email already registered to another user.' });
+        target.email = cleanEmail;
+      }
+      if (role !== undefined && ['manager', 'accountant', 'storekeeper', 'parts_manager', 'customer_support'].includes(role)) {
+        target.role = role;
+      }
+      if (branch !== undefined && ['ALL', 'HQ', 'B1', 'B2'].includes(branch)) {
+        target.branch = branch;
+      }
+    }
+    await target.save();
+    invalidateAuthCache(target._id);
+    logAuthEvent(req.user, `Owner updated user account: ${target.name} (${target.email}, ${target.role}).`, 'info');
+    return res.json({ user: publicUser(target, target.role !== 'owner') });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Owner-only: Permanently delete a demo / old employee login account
+router.delete('/users/:id', requireAuth, requireRoles('owner'), async (req, res) => {
+  try {
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+    if (target.role === 'owner') {
+      return res.status(400).json({ error: 'Cannot delete the Owner / Admin account.' });
+    }
+    await User.findByIdAndDelete(req.params.id);
+    invalidateAuthCache(target._id);
+    logAuthEvent(req.user, `Owner DELETED employee account: ${target.name} (${target.email}, ${target.role}).`, 'warning');
+    return res.json({ deletedId: req.params.id });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // Owner-only: Toggle staff account active/disabled (instant access revocation!)
 router.patch('/users/:id/toggle', requireAuth, requireRoles('owner'), async (req, res) => {
   const target = await User.findById(req.params.id);
