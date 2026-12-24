@@ -33,6 +33,7 @@ import {
 } from 'recharts';
 import { Badge, Card } from './UI';
 import { PaginationBar, usePagination } from './Pagination';
+import { AccountantEnquiryForm } from './AccountantEnquiryForm';
 import { formatINR } from '../utils/fraudEngine';
 
 const ROLE_THEMES = {
@@ -101,6 +102,7 @@ export function OfficeRoleHome({
   onOpenCustomer,
   onOpenOldTractors,
   onMarkReadInquiry,
+  onSendEnquiry,
 }) {
   const role = user?.role || 'manager';
   const theme = ROLE_THEMES[role] || ROLE_THEMES.manager;
@@ -442,7 +444,10 @@ export function OfficeRoleHome({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-slate-900">{inq.name}</span>
                         <Badge tone={isRead ? 'slate' : 'green'}>{isRead ? 'Read' : 'New'}</Badge>
-                        {inq.tractorModel && <Badge tone="blue">{inq.tractorModel}</Badge>}
+                        {inq.source === 'accountant' && (
+                          <Badge tone="amber">From Accountant{inq.sentBy ? `: ${inq.sentBy}` : ''}</Badge>
+                        )}
+                        {(inq.model || inq.tractorModel) && <Badge tone="blue">{inq.model || inq.tractorModel}</Badge>}
                       </div>
                       <p className="mt-0.5 text-xs font-medium text-slate-600">{inq.phone} · {inq.place || '—'}</p>
                       {inq.message && <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">{inq.message}</p>}
@@ -592,73 +597,77 @@ export function OfficeRoleHome({
       )}
 
       {role === 'accountant' && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <Card className="lg:col-span-7 p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900">3-Office Billing Collection vs Due</h3>
-                <p className="text-xs text-slate-500">Live MongoDB collection breakdown across HQ, Branch 1 &amp; Branch 2.</p>
-              </div>
-              <button onClick={() => onNavigateTab('bills')} className="text-xs font-bold text-sky-700 hover:underline">
-                Manage Billing →
-              </button>
-            </div>
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={branchBillingChart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748b' }} />
-                  <YAxis tickFormatter={(v) => `₹${v}`} tick={{ fontSize: 11, fill: '#64748b' }} />
-                  <Tooltip formatter={(val) => formatINR(val)} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="Paid" fill="#059669" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="Due" fill="#e11d48" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
-
-          <Card className="lg:col-span-5 overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-rose-50/50 px-5 py-3.5">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900">Unpaid / Half-Paid Bills Watchlist</h3>
-                <p className="text-[11px] text-slate-500">Collect pending payments from Office Billing.</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge tone="red">{dueBillsList.length}</Badge>
-                <button onClick={() => onNavigateTab('bills')} className="text-xs font-bold text-sky-700 hover:underline whitespace-nowrap">
-                  Manage →
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <Card className="lg:col-span-7 p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">3-Office Billing Collection vs Due</h3>
+                  <p className="text-xs text-slate-500">Live MongoDB collection breakdown across HQ, Branch 1 &amp; Branch 2.</p>
+                </div>
+                <button onClick={() => onNavigateTab('bills')} className="text-xs font-bold text-sky-700 hover:underline">
+                  Manage Billing →
                 </button>
               </div>
-            </div>
-            <div className="divide-y divide-slate-100 tabular-nums">
-              {dueBillsList.length === 0 ? (
-                <div className="py-10 text-center text-xs text-emerald-700 font-semibold">
-                  <CheckCircle2 className="mx-auto mb-1 h-6 w-6" /> All office bills fully paid!
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={branchBillingChart}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748b' }} />
+                    <YAxis tickFormatter={(v) => `₹${v}`} tick={{ fontSize: 11, fill: '#64748b' }} />
+                    <Tooltip formatter={(val) => formatINR(val)} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="Paid" fill="#059669" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="Due" fill="#e11d48" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            <Card className="lg:col-span-5 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-rose-50/50 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Unpaid / Half-Paid Bills Watchlist</h3>
+                  <p className="text-[11px] text-slate-500">Collect pending payments from Office Billing.</p>
                 </div>
-              ) : (
-                dueBillsPage.paginatedItems.map((b) => {
-                  const due = Math.max(0, Number(b.billedAmount || 0) - Number(b.paidAmount ?? b.billedAmount ?? 0));
-                  return (
-                    <div key={b.id} className="flex items-center justify-between px-5 py-3 text-xs">
-                      <div>
-                        <div className="font-bold text-slate-900">{b.customer} <span className="font-mono text-slate-400">({b.bookId} #{b.serialNo})</span></div>
-                        <div className="text-[11px] text-slate-500">{b.branch} · {b.paymentStatus}</div>
+                <div className="flex items-center gap-2">
+                  <Badge tone="red">{dueBillsList.length}</Badge>
+                  <button onClick={() => onNavigateTab('bills')} className="text-xs font-bold text-sky-700 hover:underline whitespace-nowrap">
+                    Manage →
+                  </button>
+                </div>
+              </div>
+              <div className="divide-y divide-slate-100 tabular-nums">
+                {dueBillsList.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-emerald-700 font-semibold">
+                    <CheckCircle2 className="mx-auto mb-1 h-6 w-6" /> All office bills fully paid!
+                  </div>
+                ) : (
+                  dueBillsPage.paginatedItems.map((b) => {
+                    const due = Math.max(0, Number(b.billedAmount || 0) - Number(b.paidAmount ?? b.billedAmount ?? 0));
+                    return (
+                      <div key={b.id} className="flex items-center justify-between px-5 py-3 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">{b.customer} <span className="font-mono text-slate-400">({b.bookId} #{b.serialNo})</span></div>
+                          <div className="text-[11px] text-slate-500">{b.branch} · {b.paymentStatus}</div>
+                        </div>
+                        <span className="font-extrabold text-rose-700">{formatINR(due)}</span>
                       </div>
-                      <span className="font-extrabold text-rose-700">{formatINR(due)}</span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-            <PaginationBar
-              page={dueBillsPage.page}
-              totalPages={dueBillsPage.totalPages}
-              totalItems={dueBillsPage.totalItems}
-              pageSize={50}
-              onPageChange={dueBillsPage.setPage}
-            />
-          </Card>
+                    );
+                  })
+                )}
+              </div>
+              <PaginationBar
+                page={dueBillsPage.page}
+                totalPages={dueBillsPage.totalPages}
+                totalItems={dueBillsPage.totalItems}
+                pageSize={50}
+                onPageChange={dueBillsPage.setPage}
+              />
+            </Card>
+          </div>
+
+          <AccountantEnquiryForm onSendEnquiry={onSendEnquiry} inquiries={inquiries} />
         </div>
       )}
 

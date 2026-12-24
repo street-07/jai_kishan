@@ -1,9 +1,9 @@
 export const SHOWROOM_MISP_CODE = 'MISP-SHW-9081';
 
 export const BRANCHES = [
-  { id: 'HQ', name: 'Main Office (District HQ)', short: 'Main HQ', imprestLimit: 25000, openingCash: 18400, closingCash: 20500, lastOpeningSyncAt: '2026-12-20 08:00', lastClosingSyncAt: '2026-12-19 20:00', transferAddedTotal: 0, partsPaidDeducted: 3950 },
-  { id: 'B1', name: 'Branch 1 (Tehsil North)', short: 'Branch 1', imprestLimit: 15000, openingCash: 9200, closingCash: 14150, lastOpeningSyncAt: '2026-12-20 08:00', lastClosingSyncAt: '2026-12-19 20:00', transferAddedTotal: 21300, partsPaidDeducted: 4950 },
-  { id: 'B2', name: 'Branch 2 (Highway Mandi)', short: 'Branch 2', imprestLimit: 15000, openingCash: 6800, closingCash: 8000, lastOpeningSyncAt: '2026-12-20 08:00', lastClosingSyncAt: '2026-12-19 20:00', transferAddedTotal: 10250, partsPaidDeducted: 1200 },
+  { id: 'HQ', name: 'Main HQ (Hazaribagh)', short: 'Main HQ (Hazaribagh)', imprestLimit: 25000, openingCash: 18400, closingCash: 20500, lastOpeningSyncAt: '2026-12-20 08:00', lastClosingSyncAt: '2026-12-19 20:00', transferAddedTotal: 0, partsPaidDeducted: 3950 },
+  { id: 'B1', name: 'Branch 1 (Barkagaon)', short: 'Branch 1 (Barkagaon)', imprestLimit: 15000, openingCash: 9200, closingCash: 14150, lastOpeningSyncAt: '2026-12-20 08:00', lastClosingSyncAt: '2026-12-19 20:00', transferAddedTotal: 21300, partsPaidDeducted: 4950 },
+  { id: 'B2', name: 'Branch 2 (Chatra)', short: 'Branch 2 (Chatra)', imprestLimit: 15000, openingCash: 6800, closingCash: 8000, lastOpeningSyncAt: '2026-12-20 08:00', lastClosingSyncAt: '2026-12-19 20:00', transferAddedTotal: 10250, partsPaidDeducted: 1200 },
 ];
 
 export const INITIAL_BROKERS = [

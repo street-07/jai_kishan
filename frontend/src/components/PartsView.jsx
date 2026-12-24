@@ -21,9 +21,9 @@ import { formatINR } from '../utils/fraudEngine';
 import { downloadPartsTemplateCsv, exportPartsStockExcel, parsePartsSpreadsheetFile } from '../utils/partsImport';
 
 const BRANCH_NAMES = {
-  HQ: 'Main HQ (District Office)',
-  B1: 'Branch 1 (Tehsil North)',
-  B2: 'Branch 2 (Highway Mandi)',
+  HQ: 'Main HQ (Hazaribagh)',
+  B1: 'Branch 1 (Barkagaon)',
+  B2: 'Branch 2 (Chatra)',
 };
 
 export function PartsView({
@@ -35,6 +35,7 @@ export function PartsView({
   onReceiveTransfer,
   onAddPart,
   onBulkImportParts,
+  onReceiveCompanyTransit,
   onEditPart,
   onDeletePart,
   onDeleteTransfer,
@@ -44,7 +45,9 @@ export function PartsView({
   const [showAddPart, setShowAddPart] = useState(false);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [bulkMode, setBulkMode] = useState('upsert');
+  const [bulkTargetBranch, setBulkTargetBranch] = useState('AUTO');
   const [bulkFileName, setBulkFileName] = useState('');
+  const [bulkFileObj, setBulkFileObj] = useState(null);
   const [bulkParsed, setBulkParsed] = useState(null);
   const [bulkError, setBulkError] = useState('');
   const [bulkParsing, setBulkParsing] = useState(false);
@@ -55,9 +58,11 @@ export function PartsView({
   const [editPartForm, setEditPartForm] = useState({});
   const [receiveTarget, setReceiveTarget] = useState(null);
   const [receiveQty, setReceiveQty] = useState(0);
+  const [companyTransitTarget, setCompanyTransitTarget] = useState(null);
+  const [companyTransitForm, setCompanyTransitForm] = useState({ branch: 'HQ', qtyReceived: 0, addToStock: true });
   const [cycleAudit, setCycleAudit] = useState([]);
   const [partSearch, setPartSearch] = useState('');
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [stockFilter, setStockFilter] = useState('ALL'); // ALL | TOTAL_LOW | ZERO | HQ_LOW | B1_LOW | B2_LOW
   const [partsSubTab, setPartsSubTab] = useState('stock'); // stock | transfers
   const [transferFilter, setTransferFilter] = useState('ALL');
   const [dispatchPartSearch, setDispatchPartSearch] = useState('');
@@ -89,19 +94,52 @@ export function PartsView({
   const isBranchStore = role === 'storekeeper';
   const canSeePh = ['owner', 'accountant', 'manager'].includes(role);
   const canSeeMinSell = ['owner', 'accountant', 'manager'].includes(role);
-  const canViewPartDetail = ['owner', 'accountant', 'manager'].includes(role);
+  const canViewPartDetail = ['owner', 'accountant', 'manager', 'parts_manager'].includes(role);
   const canAddPart = ['owner', 'accountant', 'parts_manager'].includes(role);
   const canEditPart = ['owner', 'parts_manager'].includes(role);
   const canDeleteParts = ['owner', 'parts_manager'].includes(role);
 
   const filteredParts = useMemo(() => {
     const q = partSearch.toLowerCase().trim();
-    return parts.filter((p) => {
-      if (lowStockOnly && p.stock.HQ > 2 && p.stock.B1 > 2 && p.stock.B2 > 2) return false;
+    const list = parts.filter((p) => {
+      const hq = Number(p.stock?.HQ || 0);
+      const b1 = Number(p.stock?.B1 || 0);
+      const b2 = Number(p.stock?.B2 || 0);
+      const total = hq + b1 + b2;
+      if (stockFilter === 'TOTAL_LOW' && total > 2) return false;
+      if (stockFilter === 'ZERO' && total !== 0) return false;
+      if (stockFilter === 'IN_TRANSIT' && (Number(p.inTransit?.HQ || 0) + Number(p.inTransit?.B1 || 0) + Number(p.inTransit?.B2 || 0)) <= 0) return false;
+      if (stockFilter === 'HQ_LOW' && hq > 2) return false;
+      if (stockFilter === 'B1_LOW' && b1 > 2) return false;
+      if (stockFilter === 'B2_LOW' && b2 > 2) return false;
       if (!q) return true;
       return `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q);
     });
-  }, [parts, partSearch, lowStockOnly]);
+    if (stockFilter === 'ALL') return list;
+    return [...list].sort((a, b) => {
+      const metric = (p) => {
+        const hq = Number(p.stock?.HQ || 0);
+        const b1 = Number(p.stock?.B1 || 0);
+        const b2 = Number(p.stock?.B2 || 0);
+        if (stockFilter === 'IN_TRANSIT') {
+          return -(Number(p.inTransit?.HQ || 0) + Number(p.inTransit?.B1 || 0) + Number(p.inTransit?.B2 || 0));
+        }
+        if (stockFilter === 'HQ_LOW') return hq;
+        if (stockFilter === 'B1_LOW') return b1;
+        if (stockFilter === 'B2_LOW') return b2;
+        return hq + b1 + b2;
+      };
+      return metric(a) - metric(b);
+    });
+  }, [parts, partSearch, stockFilter]);
+
+  const companyTransitCount = useMemo(
+    () =>
+      parts.filter(
+        (p) => Number(p.inTransit?.HQ || 0) + Number(p.inTransit?.B1 || 0) + Number(p.inTransit?.B2 || 0) > 0
+      ).length,
+    [parts]
+  );
 
   const inTransitCount = useMemo(
     () => transfers.filter((tr) => tr.status === 'In-Transit').length,
@@ -118,7 +156,7 @@ export function PartsView({
 
   useEffect(() => {
     partsPage.setPage(1);
-  }, [partSearch, lowStockOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [partSearch, stockFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     transfersPage.setPage(1);
@@ -168,13 +206,20 @@ export function PartsView({
     setEditPartForm({
       hsnCode: p.hsnCode || '',
       name: p.name || '',
-      category: p.category || 'General',
+      productCategory: p.productCategory || '',
+      category: p.category || 'Parts',
+      jdType: p.jdType || 'JD',
+      consumable: p.consumable || 'No',
+      branchCode: p.branchCode || '',
       purchaseCost: p.purchaseCost ?? 0,
       minSellingPrice: p.minSellingPrice ?? 0,
       mrp: p.mrp ?? 0,
       addStockHQ: 0,
       addStockB1: 0,
       addStockB2: 0,
+      inTransitHQ: p.inTransit?.HQ ?? 0,
+      inTransitB1: p.inTransit?.B1 ?? 0,
+      inTransitB2: p.inTransit?.B2 ?? 0,
       location: p.location || '',
       supplier: p.supplier || '',
       highValue: Boolean(p.highValue),
@@ -187,12 +232,19 @@ export function PartsView({
     const payload = {
       hsnCode: editPartForm.hsnCode,
       name: editPartForm.name,
+      productCategory: editPartForm.productCategory,
       category: editPartForm.category,
+      jdType: editPartForm.jdType,
+      consumable: editPartForm.consumable,
+      branchCode: editPartForm.branchCode,
       mrp: Number(editPartForm.mrp || 0),
       purchaseCost: Number(editPartForm.purchaseCost || 0),
       addStockHQ: Number(editPartForm.addStockHQ || 0),
       addStockB1: Number(editPartForm.addStockB1 || 0),
       addStockB2: Number(editPartForm.addStockB2 || 0),
+      inTransitHQ: Number(editPartForm.inTransitHQ ?? 0),
+      inTransitB1: Number(editPartForm.inTransitB1 ?? 0),
+      inTransitB2: Number(editPartForm.inTransitB2 ?? 0),
       location: editPartForm.location,
       supplier: editPartForm.supplier,
       highValue: Boolean(editPartForm.highValue),
@@ -209,6 +261,23 @@ export function PartsView({
     setReceiveQty(tr.qtyDispatched);
   };
 
+  const openReceiveCompanyTransit = (p) => {
+    const trHQ = Number(p.inTransit?.HQ || 0);
+    const trB1 = Number(p.inTransit?.B1 || 0);
+    const trB2 = Number(p.inTransit?.B2 || 0);
+    const defaultBr = trHQ > 0 ? 'HQ' : trB1 > 0 ? 'B1' : 'B2';
+    const defaultQty = defaultBr === 'HQ' ? trHQ : defaultBr === 'B1' ? trB1 : trB2;
+    setCompanyTransitTarget(p);
+    setCompanyTransitForm({ branch: defaultBr, qtyReceived: defaultQty, addToStock: true });
+  };
+
+  const confirmReceiveCompanyTransit = async (e) => {
+    e.preventDefault();
+    if (!companyTransitTarget || !onReceiveCompanyTransit) return;
+    const ok = await onReceiveCompanyTransit(companyTransitTarget.sku, companyTransitForm);
+    if (ok !== false) setCompanyTransitTarget(null);
+  };
+
   const confirmReceive = (e) => {
     e.preventDefault();
     onReceiveTransfer(receiveTarget.id, Number(receiveQty));
@@ -216,7 +285,9 @@ export function PartsView({
   };
 
   const resetBulkState = () => {
+    setBulkTargetBranch('AUTO');
     setBulkFileName('');
+    setBulkFileObj(null);
     setBulkParsed(null);
     setBulkError('');
     setBulkParsing(false);
@@ -224,16 +295,17 @@ export function PartsView({
     if (bulkFileInputRef.current) bulkFileInputRef.current.value = '';
   };
 
-  const handleBulkFileChange = async (e) => {
-    const file = e.target.files?.[0];
+  const runParseFile = async (file, branchChoice) => {
     if (!file) return;
-    setBulkFileName(file.name);
     setBulkError('');
     setBulkParsed(null);
     setBulkParsing(true);
     try {
-      const parsed = await parsePartsSpreadsheetFile(file);
+      const parsed = await parsePartsSpreadsheetFile(file, branchChoice);
       setBulkParsed(parsed);
+      if (branchChoice === 'AUTO' && parsed.detectedBranch) {
+        setBulkTargetBranch(parsed.detectedBranch);
+      }
     } catch (err) {
       setBulkError(err?.message || 'File parse karne me error aaya.');
     } finally {
@@ -241,14 +313,24 @@ export function PartsView({
     }
   };
 
+  const handleBulkFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkFileName(file.name);
+    setBulkFileObj(file);
+    await runParseFile(file, 'AUTO');
+  };
+
   const handleConfirmBulkUpload = async (e) => {
     e.preventDefault();
     if (!isPartsManager || !onBulkImportParts || !bulkParsed?.validItems?.length) return;
     setBulkUploading(true);
     try {
+      const effectiveBranch = bulkTargetBranch === 'AUTO' ? bulkParsed.detectedBranch || 'HQ' : bulkTargetBranch;
       const ok = await onBulkImportParts({
         items: bulkParsed.validItems,
         mode: bulkMode,
+        targetBranch: effectiveBranch,
       });
       if (ok !== false) {
         setShowBulkUpload(false);
@@ -389,15 +471,41 @@ export function PartsView({
               </div>
               <button
                 type="button"
-                onClick={() => setLowStockOnly((v) => !v)}
+                onClick={() => setStockFilter((cur) => (cur === 'TOTAL_LOW' ? 'ALL' : 'TOTAL_LOW'))}
                 className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                  lowStockOnly
+                  stockFilter === 'TOTAL_LOW'
                     ? 'border-rose-400 bg-rose-50 text-rose-800'
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                {lowStockOnly ? 'Showing Low Stock (≤2)' : 'Filter: Low Stock Only'}
+                {stockFilter === 'TOTAL_LOW' ? 'Showing Low Stock (≤2) ×' : 'Filter: Low Stock Only (≤2)'}
               </button>
+              {companyTransitCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStockFilter((cur) => (cur === 'IN_TRANSIT' ? 'ALL' : 'IN_TRANSIT'))}
+                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    stockFilter === 'IN_TRANSIT'
+                      ? 'border-sky-400 bg-sky-100 text-sky-900'
+                      : 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                  }`}
+                >
+                  {stockFilter === 'IN_TRANSIT' ? `Company In-Transit (${companyTransitCount}) ×` : `Company In-Transit (${companyTransitCount})`}
+                </button>
+              )}
+              <select
+                value={stockFilter}
+                onChange={(e) => setStockFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
+              >
+                <option value="ALL">All Parts ({parts.length})</option>
+                <option value="TOTAL_LOW">Total Stock Low (HQ+B1+B2 ≤ 2)</option>
+                <option value="ZERO">Out of Stock (Total = 0)</option>
+                <option value="IN_TRANSIT">Company In-Transit (&gt; 0) [{companyTransitCount}]</option>
+                <option value="HQ_LOW">Main HQ (Hazaribagh) ≤ 2</option>
+                <option value="B1_LOW">Branch 1 (Barkagaon) ≤ 2</option>
+                <option value="B2_LOW">Branch 2 (Chatra) ≤ 2</option>
+              </select>
             </div>
             <div className="text-xs font-semibold text-slate-500">
               Showing <strong className="text-slate-900">{filteredParts.length}</strong> of {parts.length} spare parts
@@ -414,14 +522,14 @@ export function PartsView({
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-3 py-3 w-[240px]">Parts Number / Spare Part</th>
-                    {!isPartsManager && <th className="px-2.5 py-3 text-right">Purchase Cost</th>}
+                    <th className="px-2.5 py-3 text-right">Rate (NDP)</th>
                     {canSeeMinSell && <th className="px-2.5 py-3 text-right">Min Sell</th>}
                     <th className="px-2.5 py-3 text-right">MRP</th>
-                    <th className="px-2 py-3 text-center">Main HQ</th>
+                    <th className="px-2 py-3 text-center">Main HQ<div className="text-[9px] font-medium normal-case text-slate-400">Hazaribagh</div></th>
                     {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
-                    <th className="px-2 py-3 text-center">Branch 1</th>
+                    <th className="px-2 py-3 text-center">Branch 1<div className="text-[9px] font-medium normal-case text-slate-400">Barkagaon</div></th>
                     {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
-                    <th className="px-2 py-3 text-center">Branch 2</th>
+                    <th className="px-2 py-3 text-center">Branch 2<div className="text-[9px] font-medium normal-case text-slate-400">Chatra</div></th>
                     {canSeePh && <th className="px-2 py-3 text-center text-sky-700">PH</th>}
                     <th className="px-2.5 py-3 text-center">In-Transit</th>
                     {(canEditPart || canDeleteParts) && <th className="px-3 py-3 text-right">Actions</th>}
@@ -457,6 +565,7 @@ export function PartsView({
                             </div>
                             <div className="text-[11px] text-slate-500">
                               {p.category}
+                              {p.jdType ? ` · ${p.jdType}` : ''}
                               {p.hsnCode ? (
                                 <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
                                   HSN: {p.hsnCode}
@@ -464,15 +573,13 @@ export function PartsView({
                               ) : null}
                             </div>
                           </td>
-                          {!isPartsManager && (
-                            <td className="px-2.5 py-3 text-right">
-                              {isOwner || isAccountant ? (
-                                <span className="font-semibold text-slate-700">{formatINR(p.purchaseCost)}</span>
-                              ) : (
-                                <RbacHiddenPill />
-                              )}
-                            </td>
-                          )}
+                          <td className="px-2.5 py-3 text-right">
+                            {isOwner || isAccountant || isPartsManager ? (
+                              <span className="font-semibold text-slate-700">{formatINR(p.purchaseCost)}</span>
+                            ) : (
+                              <RbacHiddenPill />
+                            )}
+                          </td>
                           {canSeeMinSell && <td className="px-2.5 py-3 text-right font-semibold text-amber-700">{formatINR(p.minSellingPrice)}</td>}
                           <td className="px-2.5 py-3 text-right font-bold text-slate-900">{formatINR(p.mrp)}</td>
                           <td className="px-2 py-3 text-center font-bold text-slate-800">{p.stock.HQ}</td>
@@ -481,8 +588,24 @@ export function PartsView({
                           {canSeePh && <td className="px-2 py-3 text-center font-semibold text-sky-700 bg-sky-50/30">{phB1}</td>}
                           <td className={`px-2 py-3 text-center font-bold ${p.stock.B2 <= 2 ? 'text-rose-600' : 'text-slate-800'}`}>{p.stock.B2}</td>
                           {canSeePh && <td className="px-2 py-3 text-center font-semibold text-sky-700 bg-sky-50/30">{phB2}</td>}
-                          <td className="px-2.5 py-3 text-center">
-                            {inTrans > 0 ? <Badge tone="blue">{inTrans} moving</Badge> : <span className="text-slate-300">—</span>}
+                          <td className="px-2.5 py-3 text-center" onClick={(e) => inTrans > 0 && e.stopPropagation()}>
+                            {inTrans > 0 ? (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <Badge tone="blue">{inTrans} coming</Badge>
+                                {(isOwner || isPartsManager) && onReceiveCompanyTransit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReceiveCompanyTransit(p)}
+                                    className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700"
+                                    title="Receive Company In-Transit into Stock or Clear"
+                                  >
+                                    Receive
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
                           </td>
                           {(canEditPart || canDeleteParts) && (
                             <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
@@ -692,9 +815,9 @@ export function PartsView({
                 }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
               >
-                <option value="HQ">Main HQ</option>
-                <option value="B1">Branch 1 (Tehsil North)</option>
-                <option value="B2">Branch 2 (Highway Mandi)</option>
+                <option value="HQ">Main HQ (Hazaribagh)</option>
+                <option value="B1">Branch 1 (Barkagaon)</option>
+                <option value="B2">Branch 2 (Chatra)</option>
               </select>
             </label>
             <label className="block text-xs font-medium text-slate-700">
@@ -704,9 +827,9 @@ export function PartsView({
                 onChange={(e) => setTForm({ ...tForm, toBranch: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
               >
-                <option value="HQ" disabled={tForm.fromBranch === 'HQ'}>Main HQ</option>
-                <option value="B1" disabled={tForm.fromBranch === 'B1'}>Branch 1 (Tehsil North)</option>
-                <option value="B2" disabled={tForm.fromBranch === 'B2'}>Branch 2 (Highway Mandi)</option>
+                <option value="HQ" disabled={tForm.fromBranch === 'HQ'}>Main HQ (Hazaribagh)</option>
+                <option value="B1" disabled={tForm.fromBranch === 'B1'}>Branch 1 (Barkagaon)</option>
+                <option value="B2" disabled={tForm.fromBranch === 'B2'}>Branch 2 (Chatra)</option>
               </select>
             </label>
           </div>
@@ -815,9 +938,8 @@ export function PartsView({
               />
             </label>
             <label className="text-xs font-medium text-slate-700">
-              HSN Code *
+              HSN Code (Manual Entry)
               <input
-                required
                 value={editPartForm.hsnCode || ''}
                 onChange={(e) => setEditPartForm({ ...editPartForm, hsnCode: e.target.value.toUpperCase() })}
                 placeholder="e.g. 84212300"
@@ -831,6 +953,7 @@ export function PartsView({
                 onChange={(e) => setEditPartForm({ ...editPartForm, category: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
               >
+                <option>Parts</option>
                 <option>General</option>
                 <option>Transmission</option>
                 <option>Electrical</option>
@@ -845,6 +968,7 @@ export function PartsView({
               MRP (₹) *
               <input
                 type="number"
+                step="0.01"
                 min="0"
                 required
                 value={editPartForm.mrp}
@@ -853,13 +977,54 @@ export function PartsView({
               />
             </label>
             <label className="text-xs font-medium text-slate-700">
-              Purchase Cost (₹)
+              Purchase Cost / Current NDP (₹)
               <input
                 type="number"
+                step="0.01"
                 min="0"
                 value={editPartForm.purchaseCost}
                 onChange={(e) => setEditPartForm({ ...editPartForm, purchaseCost: Number(e.target.value) })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Product Category
+              <input
+                value={editPartForm.productCategory || ''}
+                onChange={(e) => setEditPartForm({ ...editPartForm, productCategory: e.target.value })}
+                placeholder="e.g. Tractors"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              JD / Non-JD
+              <select
+                value={editPartForm.jdType || 'JD'}
+                onChange={(e) => setEditPartForm({ ...editPartForm, jdType: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="JD">JD</option>
+                <option value="Non-JD">Non-JD</option>
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Consumable
+              <select
+                value={editPartForm.consumable || 'No'}
+                onChange={(e) => setEditPartForm({ ...editPartForm, consumable: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="No">No</option>
+                <option value="Yes">Yes</option>
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Branch Code
+              <input
+                value={editPartForm.branchCode || ''}
+                onChange={(e) => setEditPartForm({ ...editPartForm, branchCode: e.target.value })}
+                placeholder="e.g. 3P4779"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
               />
             </label>
             {isOwner && (
@@ -938,6 +1103,42 @@ export function PartsView({
               </label>
             </div>
 
+            <div className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-3 text-xs font-extrabold text-amber-900">
+                Company In-Transit Pending (Company se aane wala maal — 0 ya adjust karein)
+              </div>
+              <label className="text-xs font-semibold text-slate-700">
+                Main HQ In-Transit
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.inTransitHQ ?? 0}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, inTransitHQ: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Branch 1 In-Transit
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.inTransitB1 ?? 0}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, inTransitB1: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700">
+                Branch 2 In-Transit
+                <input
+                  type="number"
+                  min="0"
+                  value={editPartForm.inTransitB2 ?? 0}
+                  onChange={(e) => setEditPartForm({ ...editPartForm, inTransitB2: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                />
+              </label>
+            </div>
+
             <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setEditPartTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
               <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800">
@@ -961,9 +1162,9 @@ export function PartsView({
           <form onSubmit={handleConfirmBulkUpload} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
               <div className="text-xs text-amber-950">
-                <div className="font-bold">Compulsory Columns: Parts Number, HSN Code, Spare Part Name, MRP</div>
+                <div className="font-bold">John Deere DMS Excel (.xlsx / .xls) &amp; CSV Supported</div>
                 <div className="text-[11px] text-amber-800">
-                  Optional: Category, Purchase Cost, Min Selling Price, Main HQ Stock, Branch 1 Stock, Branch 2 Stock, Location, Supplier
+                  Teeno branch (<strong>Hazaribagh, Barkagaon, Chatra</strong>) ki individual stock sheet ek-ek karke upload karein — duplicate Part No ka stock sum aur Max MRP/NDP apply hoga. HSN baad me manually dal sakte hain.
                 </div>
               </div>
               <button
@@ -975,23 +1176,42 @@ export function PartsView({
               </button>
             </div>
 
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-700">
-                Select Excel (.xlsx / .xls) or CSV (.csv) File *
+                Target Office / Branch *
+                <select
+                  value={bulkTargetBranch}
+                  onChange={async (e) => {
+                    const nextBr = e.target.value;
+                    setBulkTargetBranch(nextBr);
+                    if (bulkFileObj) await runParseFile(bulkFileObj, nextBr);
+                  }}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                >
+                  <option value="AUTO">Auto-Detect from Excel Branch Name</option>
+                  <option value="HQ">Main HQ (MAIN BRANCH - Hazaribagh)</option>
+                  <option value="B1">Branch 1 (BARKAGAON)</option>
+                  <option value="B2">Branch 2 (CHATRA)</option>
+                  <option value="MULTI">Multi-Branch Sheet (HQ + B1 + B2)</option>
+                </select>
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                Select Excel (.xlsx / .xls) or CSV (.csv) *
                 <input
                   ref={bulkFileInputRef}
                   type="file"
                   accept=".xlsx,.xls,.csv,.ods"
                   onChange={handleBulkFileChange}
-                  className="mt-1.5 block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-700 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white hover:file:bg-emerald-800"
+                  className="mt-1.5 block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-emerald-700 file:px-2.5 file:py-1 file:text-[11px] file:font-bold file:text-white hover:file:bg-emerald-800"
                 />
               </label>
-              {bulkFileName && (
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Selected: {bulkFileName}
-                </div>
-              )}
             </div>
+            {bulkFileName && (
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Selected: {bulkFileName}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${bulkMode === 'upsert' ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
@@ -1003,8 +1223,8 @@ export function PartsView({
                   className="mt-0.5"
                 />
                 <div>
-                  <div className="font-bold text-slate-900">Update Existing + Add New</div>
-                  <div className="text-[11px] text-slate-500">Same Parts Number hone par stock, HSN &amp; rate update karega.</div>
+                  <div className="font-bold text-slate-900">Merge Branch Stock + Add New</div>
+                  <div className="text-[11px] text-slate-500">Sirf selected branch ka stock update karega, baaki branches safe rahengi.</div>
                 </div>
               </label>
               <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${bulkMode === 'skip' ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
@@ -1017,7 +1237,7 @@ export function PartsView({
                 />
                 <div>
                   <div className="font-bold text-slate-900">Add New Only (Skip Existing)</div>
-                  <div className="text-[11px] text-slate-500">Purane Parts Numbers ko chheda nahi jayega, sirf naye add honge.</div>
+                  <div className="text-[11px] text-slate-500">Sirf jo Part No software me nahi hai wahi add honge.</div>
                 </div>
               </label>
             </div>
@@ -1037,12 +1257,13 @@ export function PartsView({
             {bulkParsed && (
               <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge tone="blue">Target: {BRANCH_NAMES[bulkParsed.detectedBranch] || 'Multi-Branch'}</Badge>
                   <Badge tone="green">{bulkParsed.validItems.length.toLocaleString('en-IN')} Ready to Upload</Badge>
                   {bulkParsed.invalidRows.length > 0 && (
                     <Badge tone="red">{bulkParsed.invalidRows.length} Invalid Rows (Skipped)</Badge>
                   )}
                   {bulkParsed.duplicateCollapsed > 0 && (
-                    <Badge tone="amber">{bulkParsed.duplicateCollapsed} Duplicate Parts Merged</Badge>
+                    <Badge tone="amber">{bulkParsed.duplicateCollapsed} Duplicate Parts Merged (Sum Stock + Max Rate)</Badge>
                   )}
                   <span className="text-[11px] text-slate-500">Sheet: {bulkParsed.sheetName}</span>
                 </div>
@@ -1052,23 +1273,27 @@ export function PartsView({
                     <table className="w-full text-left text-[11px]">
                       <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase text-slate-600">
                         <tr>
-                          <th className="px-2.5 py-1.5">Parts No</th>
-                          <th className="px-2.5 py-1.5">HSN</th>
-                          <th className="px-2.5 py-1.5">Part Name</th>
+                          <th className="px-2.5 py-1.5">Part No</th>
+                          <th className="px-2.5 py-1.5">Description</th>
+                          <th className="px-2.5 py-1.5">JD / Cat</th>
+                          <th className="px-2.5 py-1.5 text-center">Stock</th>
                           <th className="px-2.5 py-1.5 text-right">MRP</th>
-                          <th className="px-2.5 py-1.5 text-center">HQ / B1 / B2</th>
+                          <th className="px-2.5 py-1.5 text-right">Total MRP</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {bulkParsed.validItems.slice(0, 5).map((item) => (
                           <tr key={item.sku}>
                             <td className="px-2.5 py-1.5 font-mono font-bold text-slate-800">{item.sku}</td>
-                            <td className="px-2.5 py-1.5 font-mono text-slate-600">{item.hsnCode}</td>
                             <td className="px-2.5 py-1.5 font-semibold text-slate-900">{item.name}</td>
-                            <td className="px-2.5 py-1.5 text-right font-bold">{formatINR(item.mrp)}</td>
-                            <td className="px-2.5 py-1.5 text-center font-mono">
-                              {item.stockHQ} / {item.stockB1} / {item.stockB2}
+                            <td className="px-2.5 py-1.5 text-slate-600">{item.jdType || item.category}</td>
+                            <td className="px-2.5 py-1.5 text-center font-mono font-bold">
+                              {bulkParsed.detectedBranch === 'MULTI'
+                                ? `${item.stockHQ}/${item.stockB1}/${item.stockB2}`
+                                : item.branchStock}
                             </td>
+                            <td className="px-2.5 py-1.5 text-right font-bold">{formatINR(item.mrp)}</td>
+                            <td className="px-2.5 py-1.5 text-right font-mono">{formatINR(item.totalAmountMrp)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1116,6 +1341,95 @@ export function PartsView({
           </form>
         </Modal>
       )}
+
+      {/* Receive / Clear Company In-Transit Stock Modal */}
+      <Modal
+        open={!!companyTransitTarget}
+        onClose={() => setCompanyTransitTarget(null)}
+        title={`Company In-Transit — ${companyTransitTarget?.sku || ''}`}
+        subtitle="Company (John Deere) se aane wala maal showroom me pahunchne par Stock me receive karein ya 0 karein."
+      >
+        {companyTransitTarget && (
+          <form onSubmit={confirmReceiveCompanyTransit} className="space-y-3">
+            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950 space-y-1">
+              <div className="font-bold">{companyTransitTarget.name}</div>
+              <div className="font-mono text-[11px]">
+                Pending In-Transit → HQ: <strong>{companyTransitTarget.inTransit?.HQ || 0}</strong> · B1: <strong>{companyTransitTarget.inTransit?.B1 || 0}</strong> · B2: <strong>{companyTransitTarget.inTransit?.B2 || 0}</strong>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-slate-700">
+                Branch *
+                <select
+                  value={companyTransitForm.branch}
+                  onChange={(e) => {
+                    const br = e.target.value;
+                    const maxQ = Number(companyTransitTarget.inTransit?.[br] || 0);
+                    setCompanyTransitForm((f) => ({ ...f, branch: br, qtyReceived: maxQ }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                >
+                  {['HQ', 'B1', 'B2'].map((br) => (
+                    <option key={br} value={br} disabled={Number(companyTransitTarget.inTransit?.[br] || 0) <= 0}>
+                      {BRANCH_NAMES[br]} (Transit: {companyTransitTarget.inTransit?.[br] || 0})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-xs font-semibold text-slate-700">
+                Quantity *
+                <input
+                  type="number"
+                  min="1"
+                  max={Math.max(1, Number(companyTransitTarget.inTransit?.[companyTransitForm.branch] || 1))}
+                  required
+                  value={companyTransitForm.qtyReceived}
+                  onChange={(e) => setCompanyTransitForm((f) => ({ ...f, qtyReceived: Number(e.target.value) }))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2">
+              <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${companyTransitForm.addToStock ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
+                <input
+                  type="radio"
+                  name="transitAction"
+                  checked={companyTransitForm.addToStock}
+                  onChange={() => setCompanyTransitForm((f) => ({ ...f, addToStock: true }))}
+                  className="mt-0.5"
+                />
+                <div>
+                  <div className="font-bold text-slate-900">Receive into Branch Stock (Recommended)</div>
+                  <div className="text-[11px] text-slate-500">Maal aa gaya: In-Transit se kam hokar Stock me add ho jayega.</div>
+                </div>
+              </label>
+              <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${!companyTransitForm.addToStock ? 'border-amber-500 bg-amber-50/70' : 'border-slate-200'}`}>
+                <input
+                  type="radio"
+                  name="transitAction"
+                  checked={!companyTransitForm.addToStock}
+                  onChange={() => setCompanyTransitForm((f) => ({ ...f, addToStock: false }))}
+                  className="mt-0.5"
+                />
+                <div>
+                  <div className="font-bold text-slate-900">Only Clear In-Transit (Stock me add mat karo)</div>
+                  <div className="text-[11px] text-slate-500">Order cancel hua ya stock pehle se add hai — sirf In-Transit 0 karega.</div>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setCompanyTransitTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800">
+                Confirm
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

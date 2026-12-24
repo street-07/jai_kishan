@@ -12,6 +12,7 @@ import {
   LogOut,
   Package,
   RefreshCw,
+  Send,
   Tractor,
   Users,
   Wifi,
@@ -29,6 +30,7 @@ import { FuelView } from '../components/FuelView';
 import { StaffDetailsView } from '../components/StaffDetailsView';
 import { NotificationsBell } from '../components/NotificationsBell';
 import { SupportInquiriesView } from '../components/SupportInquiriesView';
+import { AccountantEnquiryForm } from '../components/AccountantEnquiryForm';
 import { OfficeRoleHome } from '../components/OfficeRoleHome';
 import { SaveCredentialsModal } from '../components/SaveCredentialsModal';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -39,7 +41,7 @@ import { useSwipeBack } from '../utils/useSwipeBack';
 // Manager gets Installment Expiry & Staff Detail below Bills (no Fuel). Parts Manager has NO Expenses/Cash/Amounts!
 const ROLE_TABS = {
   manager: ['home', 'sales', 'parts', 'bills', 'installments', 'staff-details', 'expenses', 'workshop'],
-  accountant: ['home', 'sales', 'parts', 'bills', 'expenses', 'workshop', 'fuel'],
+  accountant: ['home', 'sales', 'parts', 'bills', 'expenses', 'workshop', 'fuel', 'send-enquiry'],
   storekeeper: ['home', 'parts', 'bills', 'expenses', 'workshop'],
   parts_manager: ['home', 'parts', 'bills', 'workshop'],
   customer_support: ['home', 'notifications', 'installments'],
@@ -148,6 +150,7 @@ export function OfficeDashboard({ user, onLogout }) {
     { id: 'expenses', label: t.nav.expenses, icon: Banknote },
     { id: 'workshop', label: t.nav.workshop, icon: Wrench },
     { id: 'fuel', label: t.nav.fuel, icon: Fuel },
+    { id: 'send-enquiry', label: lang === 'hinglish' ? 'पूछताछ भेजें' : 'Send Enquiry', icon: Send },
   ].filter((item) => allowedTabs.includes(item.id));
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -317,6 +320,14 @@ export function OfficeDashboard({ user, onLogout }) {
             onOpenCustomer={(id) => navigate(`/office/sales/${id}`)}
             onOpenOldTractors={() => navigate('/office/old-tractors')}
             onMarkReadInquiry={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'office' }), 'Enquiry marked as read!')}
+            onSendEnquiry={(form) => handleAction(() => apiFetch('/api/inquiries', { method: 'POST', portal: 'office', body: form }), 'Enquiry sent to Customer Support!')}
+          />
+        )}
+
+        {activeTab === 'send-enquiry' && allowedTabs.includes('send-enquiry') && (
+          <AccountantEnquiryForm
+            inquiries={data.inquiries || []}
+            onSendEnquiry={(form) => handleAction(() => apiFetch('/api/inquiries', { method: 'POST', portal: 'office', body: form }), 'Enquiry sent to Customer Support!')}
           />
         )}
 
@@ -324,8 +335,12 @@ export function OfficeDashboard({ user, onLogout }) {
           <SupportInquiriesView
             inquiries={data.inquiries || []}
             userEmail={user?.email}
+            salesmanNames={data.salesmanNames || []}
             onMarkRead={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}/read`, { method: 'PATCH', portal: 'office' }), 'Enquiry marked as read!')}
             onDelete={(id) => handleAction(() => apiFetch(`/api/inquiries/${id}`, { method: 'DELETE', portal: 'office' }), 'Customer enquiry deleted!')}
+            onAddFollowUp={(inqId, form) => handleAction(() => apiFetch(`/api/inquiries/${inqId}/follow-ups`, { method: 'POST', portal: 'office', body: form }), 'Follow-up comment & forward details saved!')}
+            onEditFollowUp={(inqId, fuId, form) => handleAction(() => apiFetch(`/api/inquiries/${inqId}/follow-ups/${fuId}`, { method: 'PATCH', portal: 'office', body: form }), 'Follow-up comment updated!')}
+            onDeleteFollowUp={(inqId, fuId) => handleAction(() => apiFetch(`/api/inquiries/${inqId}/follow-ups/${fuId}`, { method: 'DELETE', portal: 'office' }), 'Follow-up comment deleted!')}
           />
         )}
 
@@ -358,20 +373,21 @@ export function OfficeDashboard({ user, onLogout }) {
             onDispatchTransfer={(form) => handleAction(() => apiFetch('/api/transfers', { method: 'POST', portal: 'office', body: form }), 'Stock dispatched!')}
             onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'office', body: { qtyReceived } }), 'Arrival verified!')}
             onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'office', body: form }), 'New spare part added to MongoDB!')}
+            onReceiveCompanyTransit={(sku, body) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}/receive-transit`, { method: 'POST', portal: 'office', body }), body?.addToStock === false ? 'Company In-Transit cleared!' : `Company stock received into ${body?.branch}!`)}
             onBulkImportParts={
               user?.role === 'parts_manager'
                 ? (payload) =>
                     handleAction(
                       () => apiFetch('/api/parts/bulk', { method: 'POST', portal: 'office', body: payload }),
                       (res) =>
-                        `Bulk upload complete: ${res?.inserted || 0} added, ${res?.updated || 0} updated${res?.skippedExisting ? `, ${res.skippedExisting} skipped` : ''}!`
+                        `Bulk upload (${res?.targetBranch || 'Stock'}): ${res?.inserted || 0} added, ${res?.updated || 0} updated${res?.duplicatesMerged ? `, ${res.duplicatesMerged} duplicates merged` : ''}!`
                     )
                 : undefined
             }
             onEditPart={(sku, form) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { method: 'PATCH', portal: 'office', body: form }), `Spare part ${sku} updated!`)}
             onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'office' }), 'Spare part deleted!')}
             onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'office' }), 'Stock transfer deleted!')}
-            onOpenPart={(sku) => navigate(`/office/parts/${sku}`)}
+            onOpenPart={(sku) => navigate(`/office/parts/${encodeURIComponent(sku)}`)}
           />
         )}
 

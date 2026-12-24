@@ -33,8 +33,11 @@ export function PartDetailPage({ portal, user }) {
   const role = user?.role;
   const isOwner = role === 'owner';
   const isAccountant = role === 'accountant';
-  const canView = ['owner', 'accountant', 'manager'].includes(role);
-  const canEdit = ['owner', 'accountant'].includes(role);
+  const isPartsManager = role === 'parts_manager';
+  const canView = ['owner', 'accountant', 'manager', 'parts_manager'].includes(role);
+  const canEdit = ['owner', 'accountant', 'parts_manager'].includes(role);
+  const canSeeMinAndPh = ['owner', 'accountant', 'manager'].includes(role);
+  const canSeeNdp = ['owner', 'accountant', 'parts_manager'].includes(role);
   const freezeNonPh = isAccountant; // Accountant can ONLY edit PH; everything else is frozen
   const backPath = isOwnerPortal ? '/owner/dashboard' : '/office/dashboard';
 
@@ -56,13 +59,20 @@ export function PartDetailPage({ portal, user }) {
         setForm({
           hsnCode: p.hsnCode || '',
           name: p.name || '',
-          category: p.category || '',
+          productCategory: p.productCategory || '',
+          category: p.category || 'Parts',
+          jdType: p.jdType || 'JD',
+          consumable: p.consumable || 'No',
+          branchCode: p.branchCode || '',
           purchaseCost: p.purchaseCost ?? 0,
           minSellingPrice: p.minSellingPrice ?? 0,
           mrp: p.mrp ?? 0,
           stockHQ: p.stock?.HQ ?? 0,
           stockB1: p.stock?.B1 ?? 0,
           stockB2: p.stock?.B2 ?? 0,
+          inTransitHQ: p.inTransit?.HQ ?? 0,
+          inTransitB1: p.inTransit?.B1 ?? 0,
+          inTransitB2: p.inTransit?.B2 ?? 0,
           phHQ: p.ph?.HQ ?? p.stock?.HQ ?? 0,
           phB1: p.ph?.B1 ?? p.stock?.B1 ?? 0,
           phB2: p.ph?.B2 ?? p.stock?.B2 ?? 0,
@@ -186,11 +196,15 @@ export function PartDetailPage({ portal, user }) {
                         </span>
                       )}
                       <Badge tone="blue">{part.category || 'General'}</Badge>
+                      {part.productCategory && <Badge tone="slate">{part.productCategory}</Badge>}
+                      {part.jdType && <Badge tone="green">{part.jdType}</Badge>}
+                      {part.consumable && <Badge tone="slate">Consumable: {part.consumable}</Badge>}
                       {part.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
                       {part.fastMoving && <Badge tone="green">Fast Moving</Badge>}
                     </div>
                     <h2 className="mt-2 text-2xl font-extrabold">{part.name}</h2>
                     <p className="mt-0.5 text-xs text-slate-300">
+                      {part.branchCode ? `Branch Code: ${part.branchCode} · ` : ''}
                       Bin / Rack: {part.location || 'Main Rack'} · Supplier: {part.supplier || 'John Deere OEM'}
                     </p>
                   </div>
@@ -211,16 +225,18 @@ export function PartDetailPage({ portal, user }) {
 
                 {/* Pricing & Stock KPI Strip */}
                 <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 tabular-nums">
-                  {canEdit && (
+                  {canSeeNdp && (
                     <div className="rounded-xl bg-slate-800/80 p-3 border border-slate-700">
-                      <div className="text-[11px] text-slate-400">Purchase Cost</div>
+                      <div className="text-[11px] text-slate-400">Rate (NDP) / Purchase Cost</div>
                       <div className="mt-0.5 text-lg font-extrabold text-white">{formatINR(part.purchaseCost)}</div>
                     </div>
                   )}
-                  <div className="rounded-xl bg-slate-800/80 p-3 border border-slate-700">
-                    <div className="text-[11px] text-slate-400">Min Selling Price</div>
-                    <div className="mt-0.5 text-lg font-extrabold text-amber-300">{formatINR(part.minSellingPrice)}</div>
-                  </div>
+                  {canSeeMinAndPh && (
+                    <div className="rounded-xl bg-slate-800/80 p-3 border border-slate-700">
+                      <div className="text-[11px] text-slate-400">Min Selling Price</div>
+                      <div className="mt-0.5 text-lg font-extrabold text-amber-300">{formatINR(part.minSellingPrice)}</div>
+                    </div>
+                  )}
                   <div className="rounded-xl bg-slate-800/80 p-3 border border-slate-700">
                     <div className="text-[11px] text-slate-400">Customer MRP</div>
                     <div className="mt-0.5 text-lg font-extrabold text-emerald-300">{formatINR(part.mrp)}</div>
@@ -261,16 +277,40 @@ export function PartDetailPage({ portal, user }) {
                     <input disabled={freezeNonPh} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
-                    Purchase Cost (₹)
-                    <input type="number" min="0" disabled={freezeNonPh} value={form.purchaseCost} onChange={(e) => setForm({ ...form, purchaseCost: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                    Product Category
+                    <input disabled={freezeNonPh} value={form.productCategory || ''} onChange={(e) => setForm({ ...form, productCategory: e.target.value })} placeholder="e.g. Tractors" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
-                    Min Selling Price (₹)
-                    <input type="number" min="0" required disabled={freezeNonPh} value={form.minSellingPrice} onChange={(e) => setForm({ ...form, minSellingPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                    JD / Non-JD
+                    <select disabled={freezeNonPh} value={form.jdType || 'JD'} onChange={(e) => setForm({ ...form, jdType: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed">
+                      <option value="JD">JD</option>
+                      <option value="Non-JD">Non-JD</option>
+                    </select>
                   </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Consumable
+                    <select disabled={freezeNonPh} value={form.consumable || 'No'} onChange={(e) => setForm({ ...form, consumable: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed">
+                      <option value="No">No</option>
+                      <option value="Yes">Yes</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Branch Code
+                    <input disabled={freezeNonPh} value={form.branchCode || ''} onChange={(e) => setForm({ ...form, branchCode: e.target.value })} placeholder="e.g. 3P4779" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    Purchase Cost / Current NDP (₹)
+                    <input type="number" step="0.01" min="0" disabled={freezeNonPh} value={form.purchaseCost} onChange={(e) => setForm({ ...form, purchaseCost: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                  </label>
+                  {isOwner && (
+                    <label className="text-xs font-semibold text-slate-700">
+                      Min Selling Price (₹)
+                      <input type="number" step="0.01" min="0" required disabled={freezeNonPh} value={form.minSellingPrice} onChange={(e) => setForm({ ...form, minSellingPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                    </label>
+                  )}
                   <label className="text-xs font-semibold text-slate-700">
                     Customer MRP (₹)
-                    <input type="number" min="0" required disabled={freezeNonPh} value={form.mrp} onChange={(e) => setForm({ ...form, mrp: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                    <input type="number" step="0.01" min="0" required disabled={freezeNonPh} value={form.mrp} onChange={(e) => setForm({ ...form, mrp: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
 
                   <label className="text-xs font-semibold text-slate-700">
@@ -286,18 +326,35 @@ export function PartDetailPage({ portal, user }) {
                     <input type="number" min="0" disabled={freezeNonPh} value={form.stockB2} onChange={(e) => setForm({ ...form, stockB2: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
 
-                  <label className="text-xs font-bold text-sky-800">
-                    Main HQ PH
-                    <input type="number" min="0" value={form.phHQ} onChange={(e) => setForm({ ...form, phHQ: Number(e.target.value) })} className="mt-1 w-full rounded-lg border-2 border-sky-400 bg-white px-3 py-2 text-xs font-bold" />
+                  <label className="text-xs font-semibold text-amber-800">
+                    Main HQ In-Transit {freezeNonPh && '(Frozen)'}
+                    <input type="number" min="0" disabled={freezeNonPh} value={form.inTransitHQ ?? 0} onChange={(e) => setForm({ ...form, inTransitHQ: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
-                  <label className="text-xs font-bold text-sky-800">
-                    Branch 1 PH
-                    <input type="number" min="0" value={form.phB1} onChange={(e) => setForm({ ...form, phB1: Number(e.target.value) })} className="mt-1 w-full rounded-lg border-2 border-sky-400 bg-white px-3 py-2 text-xs font-bold" />
+                  <label className="text-xs font-semibold text-amber-800">
+                    Branch 1 In-Transit {freezeNonPh && '(Frozen)'}
+                    <input type="number" min="0" disabled={freezeNonPh} value={form.inTransitB1 ?? 0} onChange={(e) => setForm({ ...form, inTransitB1: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
-                  <label className="text-xs font-bold text-sky-800">
-                    Branch 2 PH
-                    <input type="number" min="0" value={form.phB2} onChange={(e) => setForm({ ...form, phB2: Number(e.target.value) })} className="mt-1 w-full rounded-lg border-2 border-sky-400 bg-white px-3 py-2 text-xs font-bold" />
+                  <label className="text-xs font-semibold text-amber-800">
+                    Branch 2 In-Transit {freezeNonPh && '(Frozen)'}
+                    <input type="number" min="0" disabled={freezeNonPh} value={form.inTransitB2 ?? 0} onChange={(e) => setForm({ ...form, inTransitB2: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
+
+                  {canSeeMinAndPh && (
+                    <>
+                      <label className="text-xs font-bold text-sky-800">
+                        Main HQ PH
+                        <input type="number" min="0" value={form.phHQ} onChange={(e) => setForm({ ...form, phHQ: Number(e.target.value) })} className="mt-1 w-full rounded-lg border-2 border-sky-400 bg-white px-3 py-2 text-xs font-bold" />
+                      </label>
+                      <label className="text-xs font-bold text-sky-800">
+                        Branch 1 PH
+                        <input type="number" min="0" value={form.phB1} onChange={(e) => setForm({ ...form, phB1: Number(e.target.value) })} className="mt-1 w-full rounded-lg border-2 border-sky-400 bg-white px-3 py-2 text-xs font-bold" />
+                      </label>
+                      <label className="text-xs font-bold text-sky-800">
+                        Branch 2 PH
+                        <input type="number" min="0" value={form.phB2} onChange={(e) => setForm({ ...form, phB2: Number(e.target.value) })} className="mt-1 w-full rounded-lg border-2 border-sky-400 bg-white px-3 py-2 text-xs font-bold" />
+                      </label>
+                    </>
+                  )}
 
                   <label className="text-xs font-semibold text-slate-700">
                     Rack / Bin Location
@@ -333,39 +390,67 @@ export function PartDetailPage({ portal, user }) {
               </Card>
             )}
 
-            {/* 3-Branch Stock + PH Matrix */}
+            {/* 3-Branch Stock + PH + DMS Detail Matrix */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3 tabular-nums">
               {[
-                { key: 'HQ', name: 'Main HQ (District Office)' },
-                { key: 'B1', name: 'Branch 1 (Tehsil North)' },
-                { key: 'B2', name: 'Branch 2 (Highway Mandi)' },
+                { key: 'HQ', name: 'Main HQ (Hazaribagh)' },
+                { key: 'B1', name: 'Branch 1 (Barkagaon)' },
+                { key: 'B2', name: 'Branch 2 (Chatra)' },
               ].map((b) => {
                 const bookQty = part.stock?.[b.key] ?? 0;
                 const phQty = part.ph?.[b.key] ?? bookQty;
                 const inTr = part.inTransit?.[b.key] ?? 0;
+                const dms = part.branchDms?.[b.key] || {};
                 const diff = phQty - bookQty;
+                const calcMrpTotal = dms.totalAmountMrp || Math.round(bookQty * Number(part.mrp || 0) * 100) / 100;
+                const calcNdpTotal = dms.totalAmountNdp !== undefined
+                  ? dms.totalAmountNdp
+                  : Math.round(bookQty * Number(part.purchaseCost || 0) * 100) / 100;
                 return (
-                  <Card key={b.key} className="p-4">
+                  <Card key={b.key} className="p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-slate-900">{b.name}</span>
-                      <Badge tone={diff === 0 ? 'green' : 'amber'}>
-                        {diff === 0 ? <CheckCircle2 className="h-3 w-3" /> : null}
-                        {diff === 0 ? 'Matched' : `Diff: ${diff > 0 ? `+${diff}` : diff}`}
-                      </Badge>
+                      <div>
+                        <span className="text-xs font-extrabold text-slate-900">{b.name}</span>
+                        {(dms.branchSapCode || dms.branchCode || dms.branchName) && (
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {dms.branchName ? `${dms.branchName} · ` : ''}
+                            {dms.branchSapCode ? `SAP: ${dms.branchSapCode}` : ''}
+                            {dms.branchCode ? ` · Code: ${dms.branchCode}` : ''}
+                          </div>
+                        )}
+                      </div>
+                      {canSeeMinAndPh && (
+                        <Badge tone={diff === 0 ? 'green' : 'amber'}>
+                          {diff === 0 ? <CheckCircle2 className="h-3 w-3" /> : null}
+                          {diff === 0 ? 'Matched' : `Diff: ${diff > 0 ? `+${diff}` : diff}`}
+                        </Badge>
+                      )}
                     </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                    <div className={`grid ${canSeeMinAndPh ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center`}>
                       <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                        <div className="text-[10px] font-bold uppercase text-slate-500">Stock</div>
+                        <div className="text-[10px] font-bold uppercase text-slate-500">In Stock</div>
                         <div className="text-base font-extrabold text-slate-900">{bookQty}</div>
                       </div>
-                      <div className="rounded-lg border border-sky-200 bg-sky-50 p-2">
-                        <div className="text-[10px] font-bold uppercase text-sky-700">PH</div>
-                        <div className="text-base font-extrabold text-sky-800">{phQty}</div>
-                      </div>
+                      {canSeeMinAndPh && (
+                        <div className="rounded-lg border border-sky-200 bg-sky-50 p-2">
+                          <div className="text-[10px] font-bold uppercase text-sky-700">PH</div>
+                          <div className="text-base font-extrabold text-sky-800">{phQty}</div>
+                        </div>
+                      )}
                       <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
                         <div className="text-[10px] font-bold uppercase text-amber-800">In-Transit</div>
                         <div className="text-base font-extrabold text-amber-900">{inTr}</div>
                       </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-[11px]">
+                      <span className="text-slate-600">
+                        Total MRP: <strong className="text-slate-900">{formatINR(calcMrpTotal)}</strong>
+                      </span>
+                      {canSeeNdp && (
+                        <span className="text-slate-600">
+                          Total NDP: <strong className="text-emerald-800">{formatINR(calcNdpTotal)}</strong>
+                        </span>
+                      )}
                     </div>
                   </Card>
                 );

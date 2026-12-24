@@ -153,8 +153,14 @@ function describeMutation(method, path, body) {
   } else if (path === '/api/parts/bulk') {
     title = 'Confirm Bulk Upload Spare Parts (Excel / CSV)';
     const count = Array.isArray(body?.items) ? body.items.length : 0;
-    lines.push(`Valid Parts to Upload: ${count.toLocaleString('en-IN')}`);
-    lines.push(`Duplicate Mode: ${body?.mode === 'skip' ? 'Add New Only (Skip Existing)' : 'Update Existing + Add New'}`);
+    const brMap = { HQ: 'Main HQ (Hazaribagh)', B1: 'Branch 1 (Barkagaon)', B2: 'Branch 2 (Chatra)', MULTI: 'All 3 Offices (Multi-Branch)' };
+    lines.push(`Target Office: ${brMap[body?.targetBranch] || body?.targetBranch || 'Main HQ (Hazaribagh)'}`);
+    lines.push(`Parts to Upload: ${count.toLocaleString('en-IN')}`);
+    lines.push(`Mode: ${body?.mode === 'skip' ? 'Add New Only (Skip Existing)' : 'Merge Branch Stock + Add New'}`);
+  } else if (path.includes('/receive-transit')) {
+    title = body?.addToStock === false ? 'Confirm Clear Company In-Transit' : 'Confirm Receive Company In-Transit Stock';
+    lines.push(`Branch: ${body?.branch || 'HQ'} · Qty: ${body?.qtyReceived || 0} pcs`);
+    lines.push(body?.addToStock === false ? 'Action: Set In-Transit to 0 (Without adding Stock)' : 'Action: Deduct from In-Transit & Add to Stock');
   } else if (path.startsWith('/api/parts')) {
     title = isDelete ? 'Confirm Delete Spare Part' : method === 'PATCH' ? 'Confirm Update Spare Part / Stock' : 'Confirm Add Spare Part';
     if (body?.name) lines.push(`Part: ${body.name}`);
@@ -175,6 +181,21 @@ function describeMutation(method, path, body) {
       lines.push(`Targets -> Monthly: ${body?.monthlyTargetTractors || 0} Tr (₹${Number(body?.monthlyTargetAmount || 0).toLocaleString('en-IN')}), Yearly: ${body?.yearlyTargetTractors || 0} Tr (₹${Number(body?.yearlyTargetAmount || 0).toLocaleString('en-IN')})`);
     }
     if (body?.type && body?.amount !== undefined) lines.push(`${body.type}: ₹${Number(body.amount).toLocaleString('en-IN')} (${body.mode || ''})`);
+  } else if (path.includes('/follow-ups')) {
+    title = isDelete
+      ? 'Confirm Delete Enquiry Comment'
+      : method === 'PATCH'
+      ? 'Confirm Update Enquiry Comment'
+      : 'Confirm Save Enquiry Comment & Forward';
+    if (body?.salesman) lines.push(`Forwarded to Salesman: ${body.salesman}`);
+    if (body?.date) lines.push(`Date: ${body.date}`);
+    if (body?.comment) lines.push(`Comment: "${body.comment}"`);
+  } else if (path === '/api/inquiries' && method === 'POST') {
+    title = 'Confirm Send Enquiry to Customer Support';
+    if (body?.name) lines.push(`Customer: ${body.name}`);
+    if (body?.phone) lines.push(`Mobile: ${body.phone}`);
+    if (body?.place) lines.push(`Village/Place: ${body.place}`);
+    if (body?.model) lines.push(`Model: ${body.model}`);
   } else if (path.startsWith('/api/inquiries') && isDelete) {
     title = 'Confirm Delete Customer Enquiry';
     lines.push('Selected customer enquiry record permanently delete ho jayegi.');

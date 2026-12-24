@@ -428,10 +428,11 @@ export function OwnerDashboard({ user, onLogout }) {
               onDispatchTransfer={(form) => handleAction(() => apiFetch('/api/transfers', { method: 'POST', portal: 'owner', body: form }), 'Dispatched & locked In-Transit!')}
               onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'owner', body: { qtyReceived } }), 'Arrival count verified!')}
               onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'owner', body: form }), 'New spare part added to MongoDB!')}
+              onReceiveCompanyTransit={(sku, body) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}/receive-transit`, { method: 'POST', portal: 'owner', body }), body?.addToStock === false ? 'Company In-Transit cleared!' : `Company stock received into ${body?.branch}!`)}
               onEditPart={(sku, form) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { method: 'PATCH', portal: 'owner', body: form }), `Spare part ${sku} updated!`)}
               onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'owner' }), 'Spare part deleted!')}
               onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'owner' }), 'Stock transfer deleted!')}
-              onOpenPart={(sku) => navigate(`/owner/parts/${sku}`)}
+              onOpenPart={(sku) => navigate(`/owner/parts/${encodeURIComponent(sku)}`)}
             />
           )}
           {activeTab === 'bills' && (

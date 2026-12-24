@@ -163,6 +163,11 @@ export function NotificationsBell({
                         "{inq.message}"
                       </p>
                     )}
+                    {inq.forwardedToSalesman && (
+                      <div className="mt-1 text-[10px] font-bold text-emerald-700">
+                        Forwarded to: {inq.forwardedToSalesman}{inq.followUpDate ? ` (${inq.followUpDate})` : ''}
+                      </div>
+                    )}
                     <div className="mt-1 text-[10px] text-slate-400">{inq.ts}</div>
                   </div>
                 );

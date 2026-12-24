@@ -2,7 +2,9 @@ import { SHOWROOM_MISP_CODE } from '../data/constants';
 
 export function formatINR(amount) {
   const num = Number(amount || 0);
-  return '₹' + Math.round(num).toLocaleString('en-IN');
+  if (!Number.isFinite(num)) return '₹0';
+  const rounded = Math.round(num * 100) / 100;
+  return '₹' + rounded.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 }
 
 export function nowTimestamp() {

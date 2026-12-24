@@ -78,10 +78,18 @@ function sanitizeSale(s, role) {
 
 function sanitizePart(p, role) {
   const obj = p.toObject ? p.toObject() : { ...p };
-  const hideCost = role !== 'owner' && role !== 'accountant';
+  const hideCost = !['owner', 'accountant', 'parts_manager'].includes(role);
   const hideMinAndPh = ['storekeeper', 'parts_manager', 'mechanic'].includes(role);
   if (hideCost) {
     delete obj.purchaseCost;
+    if (obj.branchDms) {
+      ['HQ', 'B1', 'B2'].forEach((br) => {
+        if (obj.branchDms[br]) {
+          obj.branchDms[br] = { ...obj.branchDms[br] };
+          delete obj.branchDms[br].totalAmountNdp;
+        }
+      });
+    }
   }
   if (hideMinAndPh) {
     delete obj.minSellingPrice;
@@ -190,6 +198,7 @@ router.get('/bootstrap', async (req, res) => {
       dismissedAlerts,
       staffProfiles,
       staffUsers,
+      salesmenNamesRaw,
     ] = await Promise.all([
       Branch.find().sort({ id: 1 }),
       isCustomerSupport ? Promise.resolve([]) : Broker.find().sort({ id: 1 }),
@@ -212,6 +221,7 @@ router.get('/bootstrap', async (req, res) => {
       ['owner', 'manager'].includes(user.role) ? DismissedAlert.find() : Promise.resolve([]),
       canSeeStaffDetails ? StaffProfile.find().sort({ name: 1 }) : Promise.resolve([]),
       canSeeStaffDetails ? User.find({ role: { $ne: 'owner' } }).select('name email role branch phone active') : Promise.resolve([]),
+      canSeeInquiries ? StaffProfile.find({ role: 'Salesman', hidden: { $ne: true } }).select('name').sort({ name: 1 }).lean() : Promise.resolve([]),
     ]);
 
     const dismissedKeys = new Set(
@@ -279,6 +289,7 @@ router.get('/bootstrap', async (req, res) => {
       installmentReminders,
       staffProfiles,
       staffUsers,
+      salesmanNames: (salesmenNamesRaw || []).map((s) => s.name).filter(Boolean),
       redFlags,
       mtdProfit,
     });
@@ -288,6 +299,134 @@ router.get('/bootstrap', async (req, res) => {
 });
 
 // ================= NOTIFICATIONS (Customer Demo / Contact Inquiries) =================
+router.post('/inquiries', requireRoles('accountant'), async (req, res) => {
+  try {
+    const { name, phone, place, model, message } = req.body || {};
+    if (!name || !phone || !place) {
+      return res.status(400).json({ error: 'Customer Name, Mobile Number, and Village/Place are required.' });
+    }
+    const count = await Inquiry.countDocuments();
+    const id = `INQ-${String(count + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
+    const ts = nowTimestamp();
+
+    const inquiry = await Inquiry.create({
+      id,
+      name: String(name).trim(),
+      phone: String(phone).trim(),
+      place: String(place).trim(),
+      model: String(model || 'John Deere 5050D (4WD / 2WD)').trim(),
+      message: String(message || '').trim(),
+      source: 'accountant',
+      sentBy: req.user.name || 'Accountant',
+      ts,
+      // Pre-mark read only for sender Accountant so Customer Support receives it as NEW unread notification
+      readBy: req.user.email ? [req.user.email] : [],
+    });
+
+    await logAudit(req.user, {
+      branch: 'HQ',
+      module: 'Enquiry Notifications',
+      action: `ACCOUNTANT (${req.user.name}) forwarded customer enquiry ${id} to Customer Support: ${inquiry.name} (${inquiry.phone}, ${inquiry.place}) for ${inquiry.model}.`,
+      severity: 'info',
+    });
+
+    return res.status(201).json({ inquiry });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+function syncInquiryFollowUpSummary(inq) {
+  const list = inq.followUps || [];
+  const withSalesman = list.find((f) => String(f.salesman || '').trim());
+  const withDate = list.find((f) => String(f.date || '').trim());
+  inq.forwardedToSalesman = withSalesman ? String(withSalesman.salesman).trim() : '';
+  inq.followUpDate = withDate ? String(withDate.date).trim() : '';
+}
+
+router.post('/inquiries/:id/follow-ups', requireRoles('owner', 'manager', 'accountant', 'customer_support'), async (req, res) => {
+  const inq = await Inquiry.findOne({ id: req.params.id });
+  if (!inq) return res.status(404).json({ error: 'Enquiry notification not found.' });
+
+  const comment = String(req.body?.comment || '').trim();
+  const salesman = String(req.body?.salesman || '').trim();
+  const date = String(req.body?.date || new Date().toISOString().slice(0, 10)).trim();
+  if (!comment && !salesman) {
+    return res.status(400).json({ error: 'Comment ya Salesman ka naam likhna zaroori hai.' });
+  }
+
+  const entry = {
+    id: `FU-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
+    date,
+    salesman,
+    comment,
+    author: req.user.name || req.user.role,
+    ts: nowTimestamp(),
+  };
+  inq.followUps = [entry, ...(inq.followUps || [])];
+  syncInquiryFollowUpSummary(inq);
+  if (req.user.email && !inq.readBy.includes(req.user.email)) {
+    inq.readBy.push(req.user.email);
+  }
+  inq.markModified('followUps');
+  await inq.save();
+
+  await logAudit(req.user, {
+    branch: 'HQ',
+    module: 'Enquiry Notifications',
+    action: `${req.user.role.toUpperCase()} (${req.user.name}) added enquiry follow-up on ${inq.name} (${inq.id})${salesman ? ` · Forwarded to: ${salesman}` : ''} · Date: ${date}${comment ? ` · Note: "${comment}"` : ''}.`,
+    severity: 'info',
+  });
+  return res.status(201).json({ inquiry: inq, followUp: entry });
+});
+
+router.patch('/inquiries/:id/follow-ups/:followUpId', requireRoles('owner', 'manager', 'accountant', 'customer_support'), async (req, res) => {
+  const inq = await Inquiry.findOne({ id: req.params.id });
+  if (!inq) return res.status(404).json({ error: 'Enquiry notification not found.' });
+  const target = (inq.followUps || []).find((f) => f.id === req.params.followUpId);
+  if (!target) return res.status(404).json({ error: 'Follow-up comment not found.' });
+
+  const comment = req.body?.comment !== undefined ? String(req.body.comment).trim() : target.comment;
+  const salesman = req.body?.salesman !== undefined ? String(req.body.salesman).trim() : target.salesman;
+  const date = req.body?.date !== undefined ? String(req.body.date).trim() : target.date;
+  if (!comment && !salesman) {
+    return res.status(400).json({ error: 'Comment ya Salesman ka naam likhna zaroori hai.' });
+  }
+
+  target.comment = comment;
+  target.salesman = salesman;
+  target.date = date;
+  target.ts = `${nowTimestamp()} (edited)`;
+  syncInquiryFollowUpSummary(inq);
+  inq.markModified('followUps');
+  await inq.save();
+
+  await logAudit(req.user, {
+    branch: 'HQ',
+    module: 'Enquiry Notifications',
+    action: `${req.user.role.toUpperCase()} EDITED enquiry follow-up ${target.id} on ${inq.name}${salesman ? ` · Forwarded: ${salesman}` : ''} (${date}).`,
+    severity: 'warning',
+  });
+  return res.json({ inquiry: inq });
+});
+
+router.delete('/inquiries/:id/follow-ups/:followUpId', requireRoles('owner', 'manager', 'accountant', 'customer_support'), async (req, res) => {
+  const inq = await Inquiry.findOne({ id: req.params.id });
+  if (!inq) return res.status(404).json({ error: 'Enquiry notification not found.' });
+  inq.followUps = (inq.followUps || []).filter((f) => f.id !== req.params.followUpId);
+  syncInquiryFollowUpSummary(inq);
+  inq.markModified('followUps');
+  await inq.save();
+
+  await logAudit(req.user, {
+    branch: 'HQ',
+    module: 'Enquiry Notifications',
+    action: `${req.user.role.toUpperCase()} DELETED enquiry follow-up ${req.params.followUpId} on ${inq.name}.`,
+    severity: 'warning',
+  });
+  return res.json({ inquiry: inq });
+});
+
 router.patch('/inquiries/:id/read', requireRoles('owner', 'manager', 'accountant', 'customer_support'), async (req, res) => {
   const inq = await Inquiry.findOne({ id: req.params.id });
   if (!inq) return res.status(404).json({ error: 'Notification not found.' });
@@ -1050,67 +1189,132 @@ router.post('/parts', requireRoles('owner', 'accountant', 'parts_manager'), asyn
 });
 
 // ================= BULK PARTS IMPORT FROM EXCEL / CSV (STRICTLY PARTS MANAGER ONLY) =================
+function round2(n) {
+  const num = Number(n || 0);
+  return Number.isFinite(num) ? Math.round(num * 100) / 100 : 0;
+}
+
 router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
     const mode = req.body?.mode === 'skip' ? 'skip' : 'upsert';
+    const rawTarget = String(req.body?.targetBranch || 'MULTI').toUpperCase().trim();
+    const targetBranch = ['HQ', 'B1', 'B2'].includes(rawTarget) ? rawTarget : 'MULTI';
+
     if (rawItems.length === 0) {
       return res.status(400).json({ error: 'No valid spare parts rows provided for upload.' });
     }
-    if (rawItems.length > 10000) {
-      return res.status(400).json({ error: 'Maximum 10,000 parts allowed per bulk upload.' });
+    if (rawItems.length > 15000) {
+      return res.status(400).json({ error: 'Maximum 15,000 parts allowed per bulk upload.' });
     }
 
     const dedup = new Map();
     let skippedInvalid = 0;
+    let duplicatesMerged = 0;
 
     for (const row of rawItems) {
       const sku = String(row?.sku || '').toUpperCase().trim();
-      const hsnCode = String(row?.hsnCode || '').toUpperCase().trim();
       const name = String(row?.name || '').trim();
-      const mrp = Math.max(0, Number(row?.mrp || 0));
-      const minSellRaw = Math.max(0, Number(row?.minSellingPrice || 0));
-      const minSellingPrice = minSellRaw > 0 ? minSellRaw : mrp;
-
-      if (!sku || !hsnCode || !name || mrp <= 0) {
+      if (!sku || !name) {
         skippedInvalid += 1;
         continue;
       }
 
-      const purchaseCostRaw = Math.max(0, Number(row?.purchaseCost || 0));
-      const purchaseCost = purchaseCostRaw > 0 ? purchaseCostRaw : Math.round(minSellingPrice * 0.8);
+      const hsnCode = String(row?.hsnCode || '').toUpperCase().trim();
+      const mrp = Math.max(0, round2(row?.mrp));
+      const hasNdp = row?.purchaseCost !== undefined && row?.purchaseCost !== '' && row?.purchaseCost !== null;
+      const ndpRate = hasNdp
+        ? Math.max(0, round2(row.purchaseCost))
+        : Math.max(0, round2(mrp * 0.8));
+      const minSellRaw = Math.max(0, round2(row?.minSellingPrice));
+      const minSellingPrice = minSellRaw > 0 ? minSellRaw : mrp;
+
       const stockHQ = Math.max(0, Math.round(Number(row?.stockHQ || 0) || 0));
       const stockB1 = Math.max(0, Math.round(Number(row?.stockB1 || 0) || 0));
       const stockB2 = Math.max(0, Math.round(Number(row?.stockB2 || 0) || 0));
+      const branchStock = targetBranch === 'HQ' ? stockHQ : targetBranch === 'B1' ? stockB1 : targetBranch === 'B2' ? stockB2 : 0;
+      const branchInTransit = Math.max(0, Math.round(Number(row?.inTransit || 0) || 0));
 
-      dedup.set(sku, {
-        sku,
-        hsnCode,
-        name,
-        category: String(row?.category || '').trim() || 'General',
-        purchaseCost,
-        minSellingPrice,
-        mrp,
-        fastMoving: true,
-        highValue: Boolean(row?.highValue),
-        stock: { HQ: stockHQ, B1: stockB1, B2: stockB2 },
-        ph: { HQ: stockHQ, B1: stockB1, B2: stockB2 },
-        inTransit: { HQ: 0, B1: 0, B2: 0 },
-        location: String(row?.location || '').trim(),
-        supplier: String(row?.supplier || '').trim(),
-        partNotes: String(row?.partNotes || '').trim(),
-      });
+      const rawTotalNdp = row?.totalAmountNdp !== undefined && row?.totalAmountNdp !== '' && row?.totalAmountNdp !== null
+        ? Math.max(0, round2(row.totalAmountNdp))
+        : round2(branchStock * ndpRate);
+      const rawTotalMrp = row?.totalAmountMrp !== undefined && row?.totalAmountMrp !== '' && row?.totalAmountMrp !== null
+        ? Math.max(0, round2(row.totalAmountMrp))
+        : round2(branchStock * mrp);
+
+      const prev = dedup.get(sku);
+      if (prev) {
+        duplicatesMerged += 1;
+        if (targetBranch !== 'MULTI') {
+          const sumStock = prev.branchStock + branchStock;
+          const sumTransit = prev.inTransit + branchInTransit;
+          const maxMrp = Math.max(prev.mrp, mrp);
+          const maxNdp = Math.max(prev.purchaseCost, ndpRate);
+          const maxMinSell = Math.max(prev.minSellingPrice, minSellingPrice);
+          prev.branchStock = sumStock;
+          prev.inTransit = sumTransit;
+          prev.mrp = maxMrp;
+          prev.purchaseCost = maxNdp;
+          prev.minSellingPrice = maxMinSell > 0 ? maxMinSell : maxMrp;
+          prev.totalAmountMrp = round2(sumStock * maxMrp);
+          prev.totalAmountNdp = round2(sumStock * maxNdp);
+        } else {
+          const sumHQ = prev.stockHQ + stockHQ;
+          const sumB1 = prev.stockB1 + stockB1;
+          const sumB2 = prev.stockB2 + stockB2;
+          prev.stockHQ = sumHQ;
+          prev.stockB1 = sumB1;
+          prev.stockB2 = sumB2;
+          prev.mrp = Math.max(prev.mrp, mrp);
+          prev.purchaseCost = Math.max(prev.purchaseCost, ndpRate);
+          prev.minSellingPrice = Math.max(prev.minSellingPrice, minSellingPrice) || prev.mrp;
+        }
+        if (hsnCode && !prev.hsnCode) prev.hsnCode = hsnCode;
+        if (row?.productCategory && !prev.productCategory) prev.productCategory = String(row.productCategory).trim();
+        if (row?.jdType && !prev.jdType) prev.jdType = String(row.jdType).trim();
+        if (row?.consumable && !prev.consumable) prev.consumable = String(row.consumable).trim();
+        if (row?.branchCode && !prev.branchCode) prev.branchCode = String(row.branchCode).trim();
+        if (row?.branchName && !prev.branchName) prev.branchName = String(row.branchName).trim();
+        if (row?.branchSapCode && !prev.branchSapCode) prev.branchSapCode = String(row.branchSapCode).trim();
+      } else {
+        dedup.set(sku, {
+          sku,
+          hsnCode,
+          name,
+          productCategory: String(row?.productCategory || '').trim(),
+          category: String(row?.category || '').trim() || 'General',
+          jdType: String(row?.jdType || '').trim(),
+          consumable: String(row?.consumable || '').trim(),
+          branchCode: String(row?.branchCode || '').trim(),
+          branchName: String(row?.branchName || '').trim(),
+          branchSapCode: String(row?.branchSapCode || '').trim(),
+          purchaseCost: ndpRate,
+          minSellingPrice,
+          mrp,
+          highValue: Boolean(row?.highValue),
+          stockHQ,
+          stockB1,
+          stockB2,
+          branchStock,
+          inTransit: branchInTransit,
+          totalAmountNdp: rawTotalNdp,
+          totalAmountMrp: rawTotalMrp,
+          location: String(row?.location || '').trim(),
+          supplier: String(row?.supplier || '').trim(),
+          partNotes: String(row?.partNotes || '').trim(),
+        });
+      }
     }
 
     const cleanItems = Array.from(dedup.values());
     if (cleanItems.length === 0) {
-      return res.status(400).json({ error: 'All uploaded rows were invalid (Parts Number, HSN Code, Name & MRP are required).' });
+      return res.status(400).json({ error: 'All uploaded rows were invalid (Parts Number & Spare Part Name are required).' });
     }
 
     const existingDocs = await Part.find({ sku: { $in: cleanItems.map((i) => i.sku) } })
-      .select('sku')
+      .select('sku hsnCode minSellingPrice mrp purchaseCost stock branchDms')
       .lean();
-    const existingSet = new Set(existingDocs.map((d) => d.sku));
+    const existingMap = new Map(existingDocs.map((d) => [d.sku, d]));
 
     let inserted = 0;
     let updated = 0;
@@ -1118,34 +1322,143 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
     const bulkOps = [];
 
     for (const item of cleanItems) {
-      if (existingSet.has(item.sku)) {
+      const existing = existingMap.get(item.sku);
+      if (existing) {
         if (mode === 'skip') {
           skippedExisting += 1;
-        } else {
-          updated += 1;
+          continue;
+        }
+        updated += 1;
+        if (targetBranch !== 'MULTI') {
+          const isMainHqAuthoritative =
+            targetBranch === 'HQ' ||
+            !(
+              existing.stock?.HQ > 0 ||
+              existing.branchDms?.HQ?.branchName ||
+              Number(existing.mrp || 0) > 0
+            );
+          const finalMrp = isMainHqAuthoritative ? item.mrp : Number(existing.mrp ?? item.mrp);
+          const finalNdp = isMainHqAuthoritative ? item.purchaseCost : Number(existing.purchaseCost ?? item.purchaseCost);
+          const branchTotalMrp = targetBranch === 'HQ'
+            ? item.totalAmountMrp
+            : round2(item.branchStock * finalMrp);
+          const branchTotalNdp = targetBranch === 'HQ'
+            ? item.totalAmountNdp
+            : round2(item.branchStock * finalNdp);
+
+          const updateFields = {
+            name: item.name,
+            category: item.category,
+            purchaseCost: finalNdp,
+            mrp: finalMrp,
+            [`stock.${targetBranch}`]: item.branchStock,
+            [`ph.${targetBranch}`]: item.branchStock,
+            [`inTransit.${targetBranch}`]: item.inTransit,
+            [`branchDms.${targetBranch}`]: {
+              branchName: item.branchName,
+              branchSapCode: item.branchSapCode,
+              branchCode: item.branchCode,
+              totalAmountNdp: branchTotalNdp,
+              totalAmountMrp: branchTotalMrp,
+            },
+          };
+          if (targetBranch === 'HQ') {
+            ['B1', 'B2'].forEach((otherBr) => {
+              const otherQty = Number(existing.stock?.[otherBr] || 0);
+              if (existing.branchDms?.[otherBr]?.branchName || otherQty > 0) {
+                updateFields[`branchDms.${otherBr}.totalAmountMrp`] = round2(otherQty * finalMrp);
+                updateFields[`branchDms.${otherBr}.totalAmountNdp`] = round2(otherQty * finalNdp);
+              }
+            });
+          }
+          if (item.hsnCode) updateFields.hsnCode = item.hsnCode;
+          if (item.productCategory) updateFields.productCategory = item.productCategory;
+          if (item.jdType) updateFields.jdType = item.jdType;
+          if (item.consumable) updateFields.consumable = item.consumable;
+          if (item.branchCode) updateFields.branchCode = item.branchCode;
+          if (item.location) updateFields.location = item.location;
+          if (item.supplier) updateFields.supplier = item.supplier;
+          if (!existing.minSellingPrice || existing.minSellingPrice <= 0) {
+            updateFields.minSellingPrice = isMainHqAuthoritative ? item.minSellingPrice : finalMrp;
+          }
           bulkOps.push({
             updateOne: {
               filter: { sku: item.sku },
-              update: {
-                $set: {
-                  hsnCode: item.hsnCode,
-                  name: item.name,
-                  category: item.category,
-                  purchaseCost: item.purchaseCost,
-                  minSellingPrice: item.minSellingPrice,
-                  mrp: item.mrp,
-                  highValue: item.highValue,
-                  stock: item.stock,
-                  location: item.location,
-                  supplier: item.supplier,
-                },
-              },
+              update: { $set: updateFields },
+            },
+          });
+        } else {
+          const updateFields = {
+            name: item.name,
+            category: item.category,
+            purchaseCost: item.purchaseCost,
+            minSellingPrice: item.minSellingPrice,
+            mrp: item.mrp,
+            highValue: item.highValue,
+            stock: { HQ: item.stockHQ, B1: item.stockB1, B2: item.stockB2 },
+            location: item.location,
+            supplier: item.supplier,
+          };
+          if (item.hsnCode) updateFields.hsnCode = item.hsnCode;
+          bulkOps.push({
+            updateOne: {
+              filter: { sku: item.sku },
+              update: { $set: updateFields },
             },
           });
         }
       } else {
         inserted += 1;
-        bulkOps.push({ insertOne: { document: item } });
+        const stockObj =
+          targetBranch === 'HQ'
+            ? { HQ: item.branchStock, B1: 0, B2: 0 }
+            : targetBranch === 'B1'
+            ? { HQ: 0, B1: item.branchStock, B2: 0 }
+            : targetBranch === 'B2'
+            ? { HQ: 0, B1: 0, B2: item.branchStock }
+            : { HQ: item.stockHQ, B1: item.stockB1, B2: item.stockB2 };
+        const transitObj =
+          targetBranch === 'HQ'
+            ? { HQ: item.inTransit, B1: 0, B2: 0 }
+            : targetBranch === 'B1'
+            ? { HQ: 0, B1: item.inTransit, B2: 0 }
+            : targetBranch === 'B2'
+            ? { HQ: 0, B1: 0, B2: item.inTransit }
+            : { HQ: 0, B1: 0, B2: 0 };
+
+        const emptyDms = { branchName: '', branchSapCode: '', branchCode: '', totalAmountNdp: 0, totalAmountMrp: 0 };
+        const branchDms = {
+          HQ: targetBranch === 'HQ' ? { branchName: item.branchName, branchSapCode: item.branchSapCode, branchCode: item.branchCode, totalAmountNdp: item.totalAmountNdp, totalAmountMrp: item.totalAmountMrp } : emptyDms,
+          B1: targetBranch === 'B1' ? { branchName: item.branchName, branchSapCode: item.branchSapCode, branchCode: item.branchCode, totalAmountNdp: item.totalAmountNdp, totalAmountMrp: item.totalAmountMrp } : emptyDms,
+          B2: targetBranch === 'B2' ? { branchName: item.branchName, branchSapCode: item.branchSapCode, branchCode: item.branchCode, totalAmountNdp: item.totalAmountNdp, totalAmountMrp: item.totalAmountMrp } : emptyDms,
+        };
+
+        bulkOps.push({
+          insertOne: {
+            document: {
+              sku: item.sku,
+              hsnCode: item.hsnCode || '',
+              name: item.name,
+              productCategory: item.productCategory,
+              category: item.category,
+              jdType: item.jdType,
+              consumable: item.consumable,
+              branchCode: item.branchCode,
+              purchaseCost: item.purchaseCost,
+              minSellingPrice: item.minSellingPrice,
+              mrp: item.mrp,
+              fastMoving: true,
+              highValue: item.highValue,
+              stock: stockObj,
+              ph: { ...stockObj },
+              inTransit: transitObj,
+              branchDms,
+              location: item.location,
+              supplier: item.supplier || (item.jdType === 'JD' ? 'John Deere OEM' : ''),
+              partNotes: item.partNotes,
+            },
+          },
+        });
       }
     }
 
@@ -1154,15 +1467,17 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
     }
 
     await logAudit(req.user, {
-      branch: 'HQ',
+      branch: targetBranch === 'MULTI' ? 'HQ' : targetBranch,
       module: 'Parts & Stock',
-      action: `PARTS MANAGER BULK UPLOAD (${mode.toUpperCase()}): Inserted ${inserted}, Updated ${updated}, Skipped Existing ${skippedExisting}, Invalid ${skippedInvalid} parts.`,
+      action: `PARTS MANAGER BULK UPLOAD (${targetBranch} · ${mode.toUpperCase()}): Inserted ${inserted}, Updated ${updated}, Duplicates Merged ${duplicatesMerged}, Skipped ${skippedExisting}, Invalid ${skippedInvalid}.`,
       severity: 'info',
     });
 
     return res.status(201).json({
+      targetBranch,
       inserted,
       updated,
+      duplicatesMerged,
       skippedExisting,
       skippedInvalid,
       totalProcessed: cleanItems.length,
@@ -1172,8 +1487,8 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
   }
 });
 
-// ================= PART DETAIL & EDIT (Admin & Accountant edit; Manager view-only; others blocked) =================
-router.get('/parts/:sku', requireRoles('owner', 'accountant', 'manager'), async (req, res) => {
+// ================= PART DETAIL & EDIT (Admin & Parts Manager edit all; Accountant PH-only; Manager view-only) =================
+router.get('/parts/:sku', requireRoles('owner', 'accountant', 'manager', 'parts_manager'), async (req, res) => {
   const sku = String(req.params.sku || '').toUpperCase().trim();
   const part = await Part.findOne({ sku });
   if (!part) return res.status(404).json({ error: `Spare part ${sku} not found.` });
@@ -1219,10 +1534,14 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant', 'parts_manager')
   const isOwner = req.user.role === 'owner';
   if (f.hsnCode !== undefined) part.hsnCode = String(f.hsnCode || '').toUpperCase().trim();
   if (f.name !== undefined) part.name = String(f.name).trim();
+  if (f.productCategory !== undefined) part.productCategory = String(f.productCategory || '').trim();
   if (f.category !== undefined) part.category = String(f.category).trim();
-  if (f.purchaseCost !== undefined) part.purchaseCost = Math.max(0, Number(f.purchaseCost));
-  if (isOwner && f.minSellingPrice !== undefined) part.minSellingPrice = Math.max(0, Number(f.minSellingPrice));
-  if (f.mrp !== undefined) part.mrp = Math.max(0, Number(f.mrp));
+  if (f.jdType !== undefined) part.jdType = String(f.jdType || '').trim();
+  if (f.consumable !== undefined) part.consumable = String(f.consumable || '').trim();
+  if (f.branchCode !== undefined) part.branchCode = String(f.branchCode || '').trim();
+  if (f.purchaseCost !== undefined) part.purchaseCost = Math.max(0, round2(f.purchaseCost));
+  if (isOwner && f.minSellingPrice !== undefined) part.minSellingPrice = Math.max(0, round2(f.minSellingPrice));
+  if (f.mrp !== undefined) part.mrp = Math.max(0, round2(f.mrp));
   if (f.highValue !== undefined) part.highValue = Boolean(f.highValue);
   if (f.fastMoving !== undefined) part.fastMoving = Boolean(f.fastMoving);
   if (f.location !== undefined) part.location = String(f.location || '');
@@ -1256,6 +1575,25 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant', 'parts_manager')
     B1: isOwner && f.phB1 !== undefined ? Math.max(0, Number(f.phB1)) : Number(part.ph?.B1 ?? part.stock.B1),
     B2: isOwner && f.phB2 !== undefined ? Math.max(0, Number(f.phB2)) : Number(part.ph?.B2 ?? part.stock.B2),
   };
+  if (f.inTransitHQ !== undefined || f.inTransitB1 !== undefined || f.inTransitB2 !== undefined) {
+    part.inTransit = {
+      HQ: f.inTransitHQ !== undefined ? Math.max(0, Number(f.inTransitHQ)) : Number(part.inTransit?.HQ || 0),
+      B1: f.inTransitB1 !== undefined ? Math.max(0, Number(f.inTransitB1)) : Number(part.inTransit?.B1 || 0),
+      B2: f.inTransitB2 !== undefined ? Math.max(0, Number(f.inTransitB2)) : Number(part.inTransit?.B2 || 0),
+    };
+    part.markModified('inTransit');
+  }
+  if (part.branchDms) {
+    ['HQ', 'B1', 'B2'].forEach((br) => {
+      if (part.branchDms[br]) {
+        const qty = Number(part.stock?.[br] || 0);
+        part.branchDms[br].branchCode = part.branchCode || part.branchDms[br].branchCode || '';
+        part.branchDms[br].totalAmountMrp = round2(qty * Number(part.mrp || 0));
+        part.branchDms[br].totalAmountNdp = round2(qty * Number(part.purchaseCost || 0));
+      }
+    });
+    part.markModified('branchDms');
+  }
   part.markModified('stock');
   part.markModified('ph');
   await part.save();
@@ -1264,6 +1602,59 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant', 'parts_manager')
     branch: 'HQ',
     module: 'Parts & Stock',
     action: `${req.user.role.toUpperCase()} UPDATED Part ${part.sku} (${part.name})${hasIncomingAdd ? ` [Added Stock HQ:+${addHQ}, B1:+${addB1}, B2:+${addB2}]` : ''}: MRP ${formatINR(part.mrp)}, HQ:${part.stock.HQ}, B1:${part.stock.B1}, B2:${part.stock.B2}.`,
+    severity: 'info',
+  });
+
+  return res.json({ part: sanitizePart(part, req.user.role) });
+});
+
+router.post('/parts/:sku/receive-transit', requireRoles('owner', 'parts_manager', 'manager', 'storekeeper'), async (req, res) => {
+  const sku = String(req.params.sku || '').toUpperCase().trim();
+  const part = await Part.findOne({ sku });
+  if (!part) return res.status(404).json({ error: `Spare part ${sku} not found.` });
+
+  const branch = ['HQ', 'B1', 'B2'].includes(req.body?.branch) ? req.body.branch : 'HQ';
+  const curTransit = Math.max(0, Number(part.inTransit?.[branch] || 0));
+  if (curTransit <= 0) {
+    return res.status(400).json({ error: `No Company In-Transit stock pending at ${branch} for ${sku}.` });
+  }
+
+  const addToStock = req.body?.addToStock !== false;
+  const requested = req.body?.qtyReceived !== undefined ? Math.max(0, Math.round(Number(req.body.qtyReceived))) : curTransit;
+  const qty = Math.min(curTransit, requested);
+  if (qty <= 0) return res.status(400).json({ error: 'Received quantity must be positive.' });
+
+  part.inTransit = {
+    HQ: Number(part.inTransit?.HQ || 0),
+    B1: Number(part.inTransit?.B1 || 0),
+    B2: Number(part.inTransit?.B2 || 0),
+    [branch]: Math.max(0, curTransit - qty),
+  };
+  part.markModified('inTransit');
+
+  if (addToStock) {
+    const prevStock = Number(part.stock?.[branch] || 0);
+    part.stock = {
+      HQ: Number(part.stock?.HQ || 0),
+      B1: Number(part.stock?.B1 || 0),
+      B2: Number(part.stock?.B2 || 0),
+      [branch]: prevStock + qty,
+    };
+    part.markModified('stock');
+    if (part.branchDms?.[branch]) {
+      part.branchDms[branch].totalAmountMrp = round2(part.stock[branch] * Number(part.mrp || 0));
+      part.branchDms[branch].totalAmountNdp = round2(part.stock[branch] * Number(part.purchaseCost || 0));
+      part.markModified('branchDms');
+    }
+  }
+  await part.save();
+
+  await logAudit(req.user, {
+    branch,
+    module: 'Parts & Stock',
+    action: addToStock
+      ? `RECEIVED COMPANY IN-TRANSIT for ${part.sku} (${part.name}) at ${branch}: In-Transit ${curTransit} → ${part.inTransit[branch]}, Stock +${qty} (Now ${part.stock[branch]}).`
+      : `CLEARED COMPANY IN-TRANSIT for ${part.sku} (${part.name}) at ${branch}: ${curTransit} → ${part.inTransit[branch]} (No stock added).`,
     severity: 'info',
   });
 
