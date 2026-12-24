@@ -88,7 +88,7 @@ export function OldTractorsPage({ portal, user }) {
               {isOwnerPortal ? <ShieldCheck className="h-5 w-5" /> : <Building2 className="h-5 w-5" />}
             </div>
             <div>
-              <h1 className="text-sm font-extrabold">{isOwnerPortal ? 'Jai Kishan Traders — Admin Console' : 'Jai Kishan Traders — Office Desk'} · Old Tractor Stock</h1>
+              <h1 className="text-sm font-extrabold">{isOwnerPortal ? 'Jai Kisan Traders — Admin Console' : 'Jai Kisan Traders — Office Desk'} · Old Tractor Stock</h1>
               <p className={`text-[11px] ${isOwnerPortal ? 'text-slate-400' : 'text-slate-500'}`}>
                 Signed in: {user?.name} ({user?.role?.toUpperCase()})
               </p>

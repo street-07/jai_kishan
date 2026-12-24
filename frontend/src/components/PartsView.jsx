@@ -1,20 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
   ArrowUpRight,
   CheckCircle2,
+  Download,
   Edit3,
+  FileSpreadsheet,
   PackageCheck,
   Plus,
   Search,
   Shuffle,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { Badge, Card, RbacHiddenPill, SectionHeader } from './UI';
 import { Modal } from './Modal';
 import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
+import { downloadPartsTemplateCsv, exportPartsStockExcel, parsePartsSpreadsheetFile } from '../utils/partsImport';
 
 const BRANCH_NAMES = {
   HQ: 'Main HQ (District Office)',
@@ -30,6 +34,7 @@ export function PartsView({
   onDispatchTransfer,
   onReceiveTransfer,
   onAddPart,
+  onBulkImportParts,
   onEditPart,
   onDeletePart,
   onDeleteTransfer,
@@ -37,6 +42,15 @@ export function PartsView({
 }) {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAddPart, setShowAddPart] = useState(false);
+  const [showBulkUpload, setShowBulkUpload] = useState(false);
+  const [bulkMode, setBulkMode] = useState('upsert');
+  const [bulkFileName, setBulkFileName] = useState('');
+  const [bulkParsed, setBulkParsed] = useState(null);
+  const [bulkError, setBulkError] = useState('');
+  const [bulkParsing, setBulkParsing] = useState(false);
+  const [bulkUploading, setBulkUploading] = useState(false);
+  const [exportingStock, setExportingStock] = useState(false);
+  const bulkFileInputRef = useRef(null);
   const [editPartTarget, setEditPartTarget] = useState(null);
   const [editPartForm, setEditPartForm] = useState({});
   const [receiveTarget, setReceiveTarget] = useState(null);
@@ -57,6 +71,7 @@ export function PartsView({
   });
   const [partForm, setPartForm] = useState({
     sku: '',
+    hsnCode: '',
     name: '',
     category: 'General',
     purchaseCost: '',
@@ -84,7 +99,7 @@ export function PartsView({
     return parts.filter((p) => {
       if (lowStockOnly && p.stock.HQ > 2 && p.stock.B1 > 2 && p.stock.B2 > 2) return false;
       if (!q) return true;
-      return `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q);
+      return `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q);
     });
   }, [parts, partSearch, lowStockOnly]);
 
@@ -112,7 +127,7 @@ export function PartsView({
   const dispatchFilteredParts = useMemo(() => {
     const q = dispatchPartSearch.toLowerCase().trim();
     if (!q) return parts;
-    return parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(q));
+    return parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q));
   }, [parts, dispatchPartSearch]);
 
   const selectedDispatchPart = parts.find((p) => p.sku === tForm.sku);
@@ -134,6 +149,7 @@ export function PartsView({
       setShowAddPart(false);
       setPartForm({
         sku: '',
+        hsnCode: '',
         name: '',
         category: 'General',
         purchaseCost: '',
@@ -150,6 +166,7 @@ export function PartsView({
   const openEditPart = (p) => {
     setEditPartTarget(p);
     setEditPartForm({
+      hsnCode: p.hsnCode || '',
       name: p.name || '',
       category: p.category || 'General',
       purchaseCost: p.purchaseCost ?? 0,
@@ -168,6 +185,7 @@ export function PartsView({
     e.preventDefault();
     if (!editPartTarget) return;
     const payload = {
+      hsnCode: editPartForm.hsnCode,
       name: editPartForm.name,
       category: editPartForm.category,
       mrp: Number(editPartForm.mrp || 0),
@@ -197,6 +215,50 @@ export function PartsView({
     setReceiveTarget(null);
   };
 
+  const resetBulkState = () => {
+    setBulkFileName('');
+    setBulkParsed(null);
+    setBulkError('');
+    setBulkParsing(false);
+    setBulkUploading(false);
+    if (bulkFileInputRef.current) bulkFileInputRef.current.value = '';
+  };
+
+  const handleBulkFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkFileName(file.name);
+    setBulkError('');
+    setBulkParsed(null);
+    setBulkParsing(true);
+    try {
+      const parsed = await parsePartsSpreadsheetFile(file);
+      setBulkParsed(parsed);
+    } catch (err) {
+      setBulkError(err?.message || 'File parse karne me error aaya.');
+    } finally {
+      setBulkParsing(false);
+    }
+  };
+
+  const handleConfirmBulkUpload = async (e) => {
+    e.preventDefault();
+    if (!isPartsManager || !onBulkImportParts || !bulkParsed?.validItems?.length) return;
+    setBulkUploading(true);
+    try {
+      const ok = await onBulkImportParts({
+        items: bulkParsed.validItems,
+        mode: bulkMode,
+      });
+      if (ok !== false) {
+        setShowBulkUpload(false);
+        resetBulkState();
+      }
+    } finally {
+      setBulkUploading(false);
+    }
+  };
+
   const runSurpriseAudit = () => {
     const fast = parts.filter((p) => p.fastMoving);
     const shuffled = [...fast].sort(() => Math.random() - 0.5).slice(0, 4);
@@ -218,6 +280,33 @@ export function PartsView({
                 <Shuffle className="h-4 w-4 text-violet-600" /> Surprise Audit
               </button>
             )}
+            {isPartsManager && onBulkImportParts && (
+              <button
+                onClick={() => {
+                  resetBulkState();
+                  setShowBulkUpload(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700"
+              >
+                <Upload className="h-4 w-4" /> Bulk Upload Excel/CSV
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={exportingStock || parts.length === 0}
+              onClick={async () => {
+                setExportingStock(true);
+                try {
+                  await exportPartsStockExcel(parts, role);
+                } finally {
+                  setExportingStock(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4 text-emerald-700" />
+              {exportingStock ? 'Exporting...' : `Export Stock Excel (${parts.length})`}
+            </button>
             {canAddPart && (
               <button
                 onClick={() => setShowAddPart(true)}
@@ -294,7 +383,7 @@ export function PartsView({
                 <input
                   value={partSearch}
                   onChange={(e) => setPartSearch(e.target.value)}
-                  placeholder="Search spare parts by SKU, Part Name or Category..."
+                  placeholder="Search by Parts Number, HSN Code, Part Name or Category..."
                   className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-600"
                 />
               </div>
@@ -324,7 +413,7 @@ export function PartsView({
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="px-3 py-3 w-[230px]">SKU / Spare Part</th>
+                    <th className="px-3 py-3 w-[240px]">Parts Number / Spare Part</th>
                     {!isPartsManager && <th className="px-2.5 py-3 text-right">Purchase Cost</th>}
                     {canSeeMinSell && <th className="px-2.5 py-3 text-right">Min Sell</th>}
                     <th className="px-2.5 py-3 text-right">MRP</th>
@@ -366,7 +455,14 @@ export function PartsView({
                               </span>
                               {p.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
                             </div>
-                            <div className="text-[11px] text-slate-500">{p.category}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {p.category}
+                              {p.hsnCode ? (
+                                <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                                  HSN: {p.hsnCode}
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           {!isPartsManager && (
                             <td className="px-2.5 py-3 text-right">
@@ -513,12 +609,20 @@ export function PartsView({
         open={showAddPart}
         onClose={() => setShowAddPart(false)}
         title="Add New Spare Part"
-        subtitle="Add new part SKU with 3-branch opening stock, min selling price & MRP."
+        subtitle="Add new Parts Number, HSN Code, 3-branch opening stock, min selling price & MRP."
       >
         <form onSubmit={handleCreatePart} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-xs font-medium text-slate-700">
-            Part SKU (Optional — auto-generates)
-            <input value={partForm.sku} onChange={(e) => setPartForm({ ...partForm, sku: e.target.value.toUpperCase() })} placeholder="PRT-109" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+            Parts Number *
+            <input required value={partForm.sku} onChange={(e) => setPartForm({ ...partForm, sku: e.target.value.toUpperCase() })} placeholder="e.g. RE504836 / PRT-109" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            HSN Code *
+            <input required value={partForm.hsnCode} onChange={(e) => setPartForm({ ...partForm, hsnCode: e.target.value.toUpperCase() })} placeholder="e.g. 84212300" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">
+            Spare Part Name *
+            <input required value={partForm.name} onChange={(e) => setPartForm({ ...partForm, name: e.target.value })} placeholder="e.g. Hydraulic Oil Filter OEM" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </label>
           <label className="text-xs font-medium text-slate-700">
             Category
@@ -532,10 +636,6 @@ export function PartsView({
               <option>Filters</option>
               <option>Implements</option>
             </select>
-          </label>
-          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
-            Spare Part Name *
-            <input required value={partForm.name} onChange={(e) => setPartForm({ ...partForm, name: e.target.value })} placeholder="e.g. Hydraulic Oil Filter OEM" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
           </label>
           <label className="text-xs font-medium text-slate-700">
             Purchase Cost (₹)
@@ -577,7 +677,7 @@ export function PartsView({
         open={showTransfer}
         onClose={() => setShowTransfer(false)}
         title="Dispatch Spare Parts (From → To)"
-        subtitle="Select From Office, To Office, and search spare part by SKU or Name."
+        subtitle="Select From Office, To Office, and search spare part by Parts Number, HSN or Name."
       >
         <form onSubmit={handleCreateTransfer} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -623,7 +723,7 @@ export function PartsView({
                 onChange={(e) => {
                   const val = e.target.value;
                   setDispatchPartSearch(val);
-                  const matches = parts.filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(val.toLowerCase().trim()));
+                  const matches = parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(val.toLowerCase().trim()));
                   if (matches.length > 0 && !matches.some((m) => m.sku === tForm.sku)) {
                     setTForm((prev) => ({ ...prev, sku: matches[0].sku }));
                   }
@@ -701,17 +801,27 @@ export function PartsView({
         open={!!editPartTarget}
         onClose={() => setEditPartTarget(null)}
         title={`Update Stock & Price — ${editPartTarget?.sku || ''}`}
-        subtitle="Company se aaya naya stock add karein aur part ki price/MRP details update karein."
+        subtitle="Company se aaya naya stock add karein aur part ki price/MRP/HSN details update karein."
       >
         {editPartTarget && (
           <form onSubmit={handleSaveEditPart} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="text-xs font-medium text-slate-700 sm:col-span-2">
+            <label className="text-xs font-medium text-slate-700">
               Spare Part Name *
               <input
                 required
                 value={editPartForm.name}
                 onChange={(e) => setEditPartForm({ ...editPartForm, name: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              HSN Code *
+              <input
+                required
+                value={editPartForm.hsnCode || ''}
+                onChange={(e) => setEditPartForm({ ...editPartForm, hsnCode: e.target.value.toUpperCase() })}
+                placeholder="e.g. 84212300"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold"
               />
             </label>
             <label className="text-xs font-medium text-slate-700">
@@ -837,6 +947,175 @@ export function PartsView({
           </form>
         )}
       </Modal>
+
+      {/* Bulk Upload Spare Parts (Excel / CSV) — STRICTLY PARTS MANAGER ONLY */}
+      {isPartsManager && (
+        <Modal
+          open={showBulkUpload}
+          onClose={() => {
+            if (!bulkUploading) setShowBulkUpload(false);
+          }}
+          title="Bulk Upload Spare Parts (Excel / CSV)"
+          subtitle="1,000+ spare parts ek saath .xlsx, .xls ya .csv file se software aur MongoDB me upload karein."
+        >
+          <form onSubmit={handleConfirmBulkUpload} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+              <div className="text-xs text-amber-950">
+                <div className="font-bold">Compulsory Columns: Parts Number, HSN Code, Spare Part Name, MRP</div>
+                <div className="text-[11px] text-amber-800">
+                  Optional: Category, Purchase Cost, Min Selling Price, Main HQ Stock, Branch 1 Stock, Branch 2 Stock, Location, Supplier
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={downloadPartsTemplateCsv}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+              >
+                <Download className="h-3.5 w-3.5" /> Download Sample CSV
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Select Excel (.xlsx / .xls) or CSV (.csv) File *
+                <input
+                  ref={bulkFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.ods"
+                  onChange={handleBulkFileChange}
+                  className="mt-1.5 block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-700 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-white hover:file:bg-emerald-800"
+                />
+              </label>
+              {bulkFileName && (
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-700" /> Selected: {bulkFileName}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${bulkMode === 'upsert' ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
+                <input
+                  type="radio"
+                  name="bulkMode"
+                  checked={bulkMode === 'upsert'}
+                  onChange={() => setBulkMode('upsert')}
+                  className="mt-0.5"
+                />
+                <div>
+                  <div className="font-bold text-slate-900">Update Existing + Add New</div>
+                  <div className="text-[11px] text-slate-500">Same Parts Number hone par stock, HSN &amp; rate update karega.</div>
+                </div>
+              </label>
+              <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${bulkMode === 'skip' ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
+                <input
+                  type="radio"
+                  name="bulkMode"
+                  checked={bulkMode === 'skip'}
+                  onChange={() => setBulkMode('skip')}
+                  className="mt-0.5"
+                />
+                <div>
+                  <div className="font-bold text-slate-900">Add New Only (Skip Existing)</div>
+                  <div className="text-[11px] text-slate-500">Purane Parts Numbers ko chheda nahi jayega, sirf naye add honge.</div>
+                </div>
+              </label>
+            </div>
+
+            {bulkParsing && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800">
+                Reading Excel/CSV rows...
+              </div>
+            )}
+
+            {bulkError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {bulkError}
+              </div>
+            )}
+
+            {bulkParsed && (
+              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge tone="green">{bulkParsed.validItems.length.toLocaleString('en-IN')} Ready to Upload</Badge>
+                  {bulkParsed.invalidRows.length > 0 && (
+                    <Badge tone="red">{bulkParsed.invalidRows.length} Invalid Rows (Skipped)</Badge>
+                  )}
+                  {bulkParsed.duplicateCollapsed > 0 && (
+                    <Badge tone="amber">{bulkParsed.duplicateCollapsed} Duplicate Parts Merged</Badge>
+                  )}
+                  <span className="text-[11px] text-slate-500">Sheet: {bulkParsed.sheetName}</span>
+                </div>
+
+                {bulkParsed.validItems.length > 0 && (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="border-b border-slate-200 bg-slate-100 text-[10px] font-bold uppercase text-slate-600">
+                        <tr>
+                          <th className="px-2.5 py-1.5">Parts No</th>
+                          <th className="px-2.5 py-1.5">HSN</th>
+                          <th className="px-2.5 py-1.5">Part Name</th>
+                          <th className="px-2.5 py-1.5 text-right">MRP</th>
+                          <th className="px-2.5 py-1.5 text-center">HQ / B1 / B2</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {bulkParsed.validItems.slice(0, 5).map((item) => (
+                          <tr key={item.sku}>
+                            <td className="px-2.5 py-1.5 font-mono font-bold text-slate-800">{item.sku}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-slate-600">{item.hsnCode}</td>
+                            <td className="px-2.5 py-1.5 font-semibold text-slate-900">{item.name}</td>
+                            <td className="px-2.5 py-1.5 text-right font-bold">{formatINR(item.mrp)}</td>
+                            <td className="px-2.5 py-1.5 text-center font-mono">
+                              {item.stockHQ} / {item.stockB1} / {item.stockB2}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {bulkParsed.validItems.length > 5 && (
+                      <div className="border-t border-slate-100 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-500">
+                        + {(bulkParsed.validItems.length - 5).toLocaleString('en-IN')} more parts ready in file...
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {bulkParsed.invalidRows.length > 0 && (
+                  <div className="max-h-24 overflow-y-auto rounded-lg border border-rose-200 bg-rose-50/70 p-2 text-[11px] text-rose-800">
+                    {bulkParsed.invalidRows.slice(0, 5).map((err) => (
+                      <div key={err.rowNumber}>
+                        Row {err.rowNumber} ({err.sku}): {err.reason}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={bulkUploading}
+                onClick={() => setShowBulkUpload(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={bulkParsing || bulkUploading || !bulkParsed?.validItems?.length}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {bulkUploading
+                  ? 'Uploading to Software...'
+                  : `Upload ${bulkParsed?.validItems?.length ? bulkParsed.validItems.length.toLocaleString('en-IN') : ''} Parts`}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

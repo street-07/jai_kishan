@@ -81,7 +81,7 @@ export function OfficeLogin({ onAuthSuccess }) {
           <div className="mb-5 flex items-center justify-between">
             <Link to="/" className="inline-flex items-center gap-2.5 text-sm font-extrabold text-white hover:text-yellow-300 transition">
               <img src="/images/logo.png" alt="Logo" className="h-9 w-9 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain" />
-              Jai Kishan Traders
+              Jai Kisan Traders
             </Link>
             <div className="flex items-center gap-2">
               <ThemeToggle darkHeader />

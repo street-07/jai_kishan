@@ -18,7 +18,7 @@ const StaffDetailPage = lazy(() => import('./pages/StaffDetailPage').then((m) =>
 function RouteLoader() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center text-sm font-semibold">
-      Loading Jai Kishan Traders...
+      Loading Jai Kisan Traders...
     </div>
   );
 }

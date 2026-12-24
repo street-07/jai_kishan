@@ -150,6 +150,11 @@ function describeMutation(method, path, body) {
     if (body?.category) lines.push(`Category: ${body.category}`);
     if (body?.amount !== undefined) lines.push(`Amount: ₹${Number(body.amount).toLocaleString('en-IN')}`);
     if (body?.note) lines.push(`Note: ${body.note}`);
+  } else if (path === '/api/parts/bulk') {
+    title = 'Confirm Bulk Upload Spare Parts (Excel / CSV)';
+    const count = Array.isArray(body?.items) ? body.items.length : 0;
+    lines.push(`Valid Parts to Upload: ${count.toLocaleString('en-IN')}`);
+    lines.push(`Duplicate Mode: ${body?.mode === 'skip' ? 'Add New Only (Skip Existing)' : 'Update Existing + Add New'}`);
   } else if (path.startsWith('/api/parts')) {
     title = isDelete ? 'Confirm Delete Spare Part' : method === 'PATCH' ? 'Confirm Update Spare Part / Stock' : 'Confirm Add Spare Part';
     if (body?.name) lines.push(`Part: ${body.name}`);

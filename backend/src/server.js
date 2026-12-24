@@ -72,7 +72,7 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // Lightweight Gzip compression for JSON payloads (>1 KB) to speed up bootstrap & data loads
 app.use((req, res, next) => {
@@ -125,10 +125,10 @@ app.use('/api/auth/owner/reset-password', createRateLimiter(8, 10 * 60 * 1000));
 app.use('/api/auth', createRateLimiter(60, 15 * 60 * 1000));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'Jai Kishan Traders Backend', time: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'Jai Kisan Traders Backend', time: new Date().toISOString() });
 });
 
-// Public endpoint: Demo / Contact Us form on Jai Kishan Traders homepage
+// Public endpoint: Demo / Contact Us form on Jai Kisan Traders homepage
 app.post('/api/public/inquiries', createRateLimiter(15, 10 * 60 * 1000), async (req, res) => {
   try {
     const { name, phone, place, model, message } = req.body || {};
@@ -179,7 +179,7 @@ connectDB()
   .then(() => {
     startDailyCashScheduler();
     app.listen(PORT, () => {
-      console.log(`[Server] Jai Kishan Traders Backend listening on http://localhost:${PORT}`);
+      console.log(`[Server] Jai Kisan Traders Backend listening on http://localhost:${PORT}`);
     });
   })
   .catch((err) => {

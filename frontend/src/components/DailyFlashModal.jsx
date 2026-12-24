@@ -6,7 +6,7 @@ import { formatINR } from '../utils/fraudEngine';
 export function DailyFlashModal({ open, onClose, summary }) {
   const [copied, setCopied] = useState(false);
 
-  const messageText = `📊 *Jai Kishan Traders — 7:00 PM Daily Report*
+  const messageText = `📊 *Jai Kisan Traders — 7:00 PM Daily Report*
 🗓 Date: ${new Date().toLocaleDateString('en-IN')}
 
 💰 *Cash Position (3 Offices):*
@@ -23,7 +23,7 @@ ${summary.topAlerts.map((a) => `• [${a.branch}] ${a.text}`).join('\n')}
 🔧 *Open Job Cards (Old Part Pending):* ${summary.oldPartPending}
 📦 *In-Transit Transfers:* ${summary.inTransitCount}
 
-Reply *APPROVE / CHECK* in Jai Kishan Traders App (5 min daily review).`;
+Reply *APPROVE / CHECK* in Jai Kisan Traders App (5 min daily review).`;
 
   const copyMsg = () => {
     navigator.clipboard?.writeText(messageText);

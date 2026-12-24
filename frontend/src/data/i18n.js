@@ -1,4 +1,4 @@
-// Full Bilingual (Hindi & English) UI translations for Jai Kishan Traders
+// Full Bilingual (Hindi & English) UI translations for Jai Kisan Traders
 export const UI_TEXT = {
   hinglish: {
     appName: 'जय किसान ट्रेडर — मालिक कंसोल',
@@ -40,8 +40,8 @@ export const UI_TEXT = {
     },
   },
   english: {
-    appName: 'Jai Kishan Traders — Admin Console',
-    officeAppName: 'Jai Kishan Traders — Office Desk',
+    appName: 'Jai Kisan Traders — Admin Console',
+    officeAppName: 'Jai Kisan Traders — Office Desk',
     appSubtitle: 'Showroom Command Center',
     allBranches: 'All 3 Branches',
     offlineSim: 'Simulate Offline Mode',

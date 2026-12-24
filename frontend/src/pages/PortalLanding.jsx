@@ -68,7 +68,7 @@ const PRODUCTS = [
     highlights: [
       'Reverse PTO & Dual Clutch option for jam-free thresher work',
       'Piston cooling spray jet for longer engine life in peak summer',
-      'Top resale value aur quick finance approval at Jai Kishan Traders',
+      'Top resale value aur quick finance approval at Jai Kisan Traders',
     ],
   },
   {
@@ -104,7 +104,7 @@ const PRODUCTS = [
     desc: 'Verified used & multi-brand tractors available with full RC, warranty support & easy loan.',
     price: 'Starting ₹6.90 Lakh*',
     fullDetails:
-      'Jai Kishan Traders par certified multi-brand aur exchange tractors full workshop inspection ke baad diye jaate hain. Har tractor ki engine health, gearbox, tyre aur RC paperwork verify hoti hai.',
+      'Jai Kisan Traders par certified multi-brand aur exchange tractors full workshop inspection ke baad diye jaate hain. Har tractor ki engine health, gearbox, tyre aur RC paperwork verify hoti hai.',
     specs: [
       { label: 'Engine Range', value: '45 HP – 50 HP Multi-Brand Certified Units' },
       { label: 'Inspection', value: '40-Point Workshop Check & Fresh Engine Oil Service' },
@@ -164,7 +164,7 @@ const PRODUCTS = [
     highlights: [
       'Sealed 4WD axle keeps mud & water out during paddy season',
       'High backup torque with top diesel economy in 40 HP class',
-      'Fast subsidy & loan documentation support at Jai Kishan Traders',
+      'Fast subsidy & loan documentation support at Jai Kisan Traders',
     ],
   },
   {
@@ -212,7 +212,7 @@ const PRODUCTS = [
     highlights: [
       'Combo tractor + implement package discount available',
       'Express workshop fitting & field calibration included',
-      'All genuine spare parts tracked & guaranteed at Jai Kishan Traders',
+      'All genuine spare parts tracked & guaranteed at Jai Kisan Traders',
     ],
   },
 ];
@@ -279,7 +279,7 @@ export function PortalLanding() {
     setSubmitErr('');
     try {
       await apiFetch('/api/public/inquiries', { method: 'POST', body: form });
-      setSubmittedMsg('Dhanyavaad! Aapki Demo / Inquiry Jai Kishan Traders ke Admin, Manager aur Accountant ke Notification me bhej di gayi hai. Jaldi call aayega!');
+      setSubmittedMsg('Dhanyavaad! Aapki Demo / Inquiry Jai Kisan Traders ke Admin, Manager aur Accountant ke Notification me bhej di gayi hai. Jaldi call aayega!');
       setForm({ name: '', phone: '', place: '', model: 'John Deere 5050D (4WD / 2WD)', message: '' });
     } catch (err) {
       setSubmitErr(err.message);
@@ -294,7 +294,7 @@ export function PortalLanding() {
       <div className="fixed inset-0 z-0 pointer-events-none bg-[#020617]">
         <img
           src="/images/hero-main.jpg?v=2"
-          alt="Jai Kishan Traders John Deere Studio Tractor Background"
+          alt="Jai Kisan Traders John Deere Studio Tractor Background"
           className="h-full w-full object-cover object-center"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/80 via-[#020617]/35 to-[#020617]/20" />
@@ -307,12 +307,12 @@ export function PortalLanding() {
           <Link to="/" className="flex items-center gap-3 group">
             <img
               src="/images/logo.png?v=2"
-              alt="Jai Kishan Traders Logo"
+              alt="Jai Kisan Traders Logo"
               className="h-11 w-11 rounded-xl border border-yellow-400/50 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
             />
             <div>
               <h1 className="text-lg font-extrabold tracking-tight text-white">
-                Jai Kishan <span className="text-yellow-400">Traders</span>
+                Jai Kisan <span className="text-yellow-400">Traders</span>
               </h1>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                 Authorized John Deere & Tractor Showroom
@@ -344,7 +344,7 @@ export function PortalLanding() {
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7 space-y-6">
             <span className="inline-flex items-center gap-2 rounded-full border border-yellow-400/40 bg-yellow-400/10 px-3.5 py-1 text-xs font-bold text-yellow-300">
-              <Award className="h-4 w-4" /> Jai Kishan Traders · Trusted Across 3 Branches
+              <Award className="h-4 w-4" /> Jai Kisan Traders · Trusted Across 3 Branches
             </span>
             <h2 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.08]">
               Power Your Farm With{' '}
@@ -353,7 +353,7 @@ export function PortalLanding() {
               </span>
             </h2>
             <p className="max-w-xl text-sm leading-relaxed text-slate-200 sm:text-base">
-              John Deere tractors, genuine OEM spare parts, express workshop service, instant bank finance aur best old tractor exchange — ab Jai Kishan Traders ke teeno offices me.
+              John Deere tractors, genuine OEM spare parts, express workshop service, instant bank finance aur best old tractor exchange — ab Jai Kisan Traders ke teeno offices me.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <a
@@ -406,7 +406,7 @@ export function PortalLanding() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mb-10 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">Jai Kishan Traders Lineup</span>
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">Jai Kisan Traders Lineup</span>
               <h3 className="mt-1 text-2xl font-extrabold sm:text-3xl">Featured Tractor Products</h3>
             </div>
             <p className="text-xs text-slate-300">*Click Read more on any tractor for full specifications & demo quote.</p>
@@ -542,12 +542,12 @@ export function PortalLanding() {
           {/* About Us with Phone Numbers & Office Addresses */}
           <div className="lg:col-span-6 space-y-5">
             <div>
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">About Jai Kishan Traders</span>
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">About Jai Kisan Traders</span>
               <h3 className="mt-1 text-2xl font-extrabold sm:text-3xl">
                 Built for Farmers. Powered by Transparent Operations.
               </h3>
               <p className="mt-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
-                <strong>Jai Kishan Traders</strong> kisano ke liye John Deere tractors, genuine spare parts aur service ka sabse bharosemand showroom network hai. Hamare teeno offices me transparent billing, fast bank finance aur purane tractor ki best exchange keemat milti hai.
+                <strong>Jai Kisan Traders</strong> kisano ke liye John Deere tractors, genuine spare parts aur service ka sabse bharosemand showroom network hai. Hamare teeno offices me transparent billing, fast bank finance aur purane tractor ki best exchange keemat milti hai.
               </p>
             </div>
 
@@ -555,7 +555,7 @@ export function PortalLanding() {
               <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                 <div>
-                  <div className="font-bold text-white">Main HQ — Jai Kishan Traders</div>
+                  <div className="font-bold text-white">Main HQ — Jai Kisan Traders</div>
                   <div className="text-slate-400">Near Bazar Samiti, Ranchi Patna Road, Hazaribagh, Jharkhand, 825301 · Open 9:00 AM – 7:30 PM</div>
                   <a
                     href="https://maps.app.goo.gl/2L29fm2hmqhZQ6tW8"
@@ -587,7 +587,7 @@ export function PortalLanding() {
           {/* Contact Us / Book Demo Form -> sends directly to Admin, Manager & Accountant Notification Bell! */}
           <div id="contact" className="lg:col-span-6 rounded-2xl border border-emerald-500/30 bg-slate-900/95 p-6 shadow-2xl">
             <span className="text-xs font-bold uppercase tracking-widest text-yellow-400">Book Demo / Contact Us</span>
-            <h3 className="mt-1 text-xl font-extrabold text-white">Send Message Directly to Jai Kishan Traders Office</h3>
+            <h3 className="mt-1 text-xl font-extrabold text-white">Send Message Directly to Jai Kisan Traders Office</h3>
             <p className="mt-1 text-xs text-slate-400">
               Ye form submit hote hi hamare <strong>Admin, Manager aur Accountant</strong> ko instant notification mil jayegi.
             </p>
@@ -690,7 +690,7 @@ export function PortalLanding() {
         open={!!activeProduct}
         onClose={() => setActiveProduct(null)}
         title={activeProduct?.name || ''}
-        subtitle={activeProduct ? `${activeProduct.hp} · ${activeProduct.price} · Jai Kishan Traders` : ''}
+        subtitle={activeProduct ? `${activeProduct.hp} · ${activeProduct.price} · Jai Kisan Traders` : ''}
         size="max-w-2xl"
       >
         {activeProduct && (

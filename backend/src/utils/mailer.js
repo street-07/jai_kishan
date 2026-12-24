@@ -43,16 +43,16 @@ async function getTransporter() {
 
 export async function sendAdminOtpEmail({ to, name, otp }) {
   const { transporter, isTest } = await getTransporter();
-  const from = process.env.SMTP_FROM || process.env.SMTP_USER || 'Jai Kishan Traders Security <no-reply@jaikishantraders.in>';
+  const from = process.env.SMTP_FROM || process.env.SMTP_USER || 'Jai Kisan Traders Security <no-reply@jaikisantraders.in>';
 
   const info = await transporter.sendMail({
     from,
     to,
-    subject: 'Jai Kishan Traders — Admin Password Reset OTP',
-    text: `Namaste ${name || 'Admin'},\n\nYour One-Time Password (OTP) to reset your Jai Kishan Traders Admin account password is: ${otp}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n`,
+    subject: 'Jai Kisan Traders — Admin Password Reset OTP',
+    text: `Namaste ${name || 'Admin'},\n\nYour One-Time Password (OTP) to reset your Jai Kisan Traders Admin account password is: ${otp}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n`,
     html: `
       <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;background:#ffffff;">
-        <h2 style="margin:0 0 8px;color:#065f46;">Jai Kishan Traders · Admin Security</h2>
+        <h2 style="margin:0 0 8px;color:#065f46;">Jai Kisan Traders · Admin Security</h2>
         <p style="margin:0 0 16px;color:#334155;font-size:14px;">Namaste <strong>${name || 'Owner'}</strong>,</p>
         <p style="margin:0 0 16px;color:#334155;font-size:14px;">Use the verification OTP below to reset your Admin login password:</p>
         <div style="text-align:center;margin:20px 0;padding:16px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;">

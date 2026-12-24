@@ -25,9 +25,9 @@ export function LoginPortalSelect() {
       <header className="relative z-10 border-b border-white/10 bg-slate-950/60 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <Link to="/" className="flex items-center gap-3 group">
-            <img src="/images/logo.png" alt="Jai Kishan Traders Logo" className="h-10 w-10 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition" />
+            <img src="/images/logo.png" alt="Jai Kisan Traders Logo" className="h-10 w-10 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition" />
             <div>
-              <h1 className="text-lg font-extrabold tracking-tight">Jai Kishan <span className="text-yellow-400">Traders</span></h1>
+              <h1 className="text-lg font-extrabold tracking-tight">Jai Kisan <span className="text-yellow-400">Traders</span></h1>
               <p className="text-[11px] text-slate-300">← Back to Showroom Homepage</p>
             </div>
           </Link>
@@ -39,10 +39,10 @@ export function LoginPortalSelect() {
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-12">
         <div className="mb-8 max-w-2xl">
           <Link to="/" className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 hover:text-white">
-            <ArrowLeft className="h-4 w-4" /> Back to Jai Kishan Traders Homepage
+            <ArrowLeft className="h-4 w-4" /> Back to Jai Kisan Traders Homepage
           </Link>
           <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Sign In to Jai Kishan Traders
+            Sign In to Jai Kisan Traders
           </h2>
           <p className="mt-2 text-sm text-slate-200 leading-relaxed">
             Apna showroom portal select karein.
@@ -66,7 +66,7 @@ export function LoginPortalSelect() {
                 </span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Complete overview of Jai Kishan Traders — manage all three branches, sales performance, staff coordination &amp; showroom growth from one trusted place.
+                Complete overview of Jai Kisan Traders — manage all three branches, sales performance, staff coordination &amp; showroom growth from one trusted place.
               </p>
             </div>
             <div className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-emerald-400 group-hover:translate-x-1 transition">

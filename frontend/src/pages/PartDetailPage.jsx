@@ -54,6 +54,7 @@ export function PartDetailPage({ portal, user }) {
       const p = res.part;
       if (p) {
         setForm({
+          hsnCode: p.hsnCode || '',
           name: p.name || '',
           category: p.category || '',
           purchaseCost: p.purchaseCost ?? 0,
@@ -124,7 +125,7 @@ export function PartDetailPage({ portal, user }) {
             </div>
             <div>
               <h1 className="text-sm font-extrabold">
-                {isOwnerPortal ? 'Jai Kishan Traders — Admin Console' : 'Jai Kishan Traders — Office Desk'} · Spare Part Detail
+                {isOwnerPortal ? 'Jai Kisan Traders — Admin Console' : 'Jai Kisan Traders — Office Desk'} · Spare Part Detail
               </h1>
               <p className={`text-[11px] ${isOwnerPortal ? 'text-slate-400' : 'text-slate-500'}`}>
                 Signed in: {user?.name} ({user?.role?.toUpperCase()})
@@ -177,8 +178,13 @@ export function PartDetailPage({ portal, user }) {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-emerald-500/20 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-300 border border-emerald-500/30">
-                        {part.sku}
+                        Parts No: {part.sku}
                       </span>
+                      {part.hsnCode && (
+                        <span className="rounded bg-sky-500/20 px-2.5 py-0.5 font-mono text-xs font-bold text-sky-200 border border-sky-400/30">
+                          HSN: {part.hsnCode}
+                        </span>
+                      )}
                       <Badge tone="blue">{part.category || 'General'}</Badge>
                       {part.highValue && <Badge tone="amber">Old-Part Lock</Badge>}
                       {part.fastMoving && <Badge tone="green">Fast Moving</Badge>}
@@ -242,9 +248,13 @@ export function PartDetailPage({ portal, user }) {
                   )}
                 </div>
                 <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+                  <label className="text-xs font-semibold text-slate-700">
                     Part Name *
                     <input required disabled={freezeNonPh} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">
+                    HSN Code
+                    <input disabled={freezeNonPh} value={form.hsnCode || ''} onChange={(e) => setForm({ ...form, hsnCode: e.target.value.toUpperCase() })} placeholder="e.g. 84212300" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />
                   </label>
                   <label className="text-xs font-semibold text-slate-700">
                     Category

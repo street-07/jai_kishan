@@ -256,7 +256,7 @@ export function OfficeRoleHome({
               Namaste, {user?.name}
             </h2>
             <p className="mt-1 max-w-2xl text-xs text-slate-200/90 sm:text-sm">
-              Jai Kishan Traders Workspace · {branchScope}
+              Jai Kisan Traders Workspace · {branchScope}
             </p>
           </div>
 

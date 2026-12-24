@@ -1002,13 +1002,13 @@ router.delete('/old-tractors/:id', requireRoles('owner'), async (req, res) => {
 // ================= PARTS ENTRY (Admin, Accountant & Parts Manager) + DELETE (Admin) =================
 router.post('/parts', requireRoles('owner', 'accountant', 'parts_manager'), async (req, res) => {
   const f = req.body || {};
-  if (!f.name || !f.minSellingPrice || !f.mrp) {
-    return res.status(400).json({ error: 'Part Name, Min Selling Price, and MRP are required.' });
+  const sku = String(f.sku || '').toUpperCase().trim();
+  const hsnCode = String(f.hsnCode || '').toUpperCase().trim();
+  if (!sku || !hsnCode || !f.name || !f.minSellingPrice || !f.mrp) {
+    return res.status(400).json({ error: 'Parts Number, HSN Code, Part Name, Min Selling Price, and MRP are required.' });
   }
-  const count = await Part.countDocuments();
-  const sku = String(f.sku || `PRT-${109 + count}`).toUpperCase().trim();
   const exists = await Part.findOne({ sku });
-  if (exists) return res.status(409).json({ error: `SKU ${sku} already exists.` });
+  if (exists) return res.status(409).json({ error: `Parts Number ${sku} already exists.` });
 
   const stockHQ = Math.max(0, Number(f.stockHQ || 0));
   const stockB1 = Math.max(0, Number(f.stockB1 || 0));
@@ -1016,6 +1016,7 @@ router.post('/parts', requireRoles('owner', 'accountant', 'parts_manager'), asyn
 
   const part = await Part.create({
     sku,
+    hsnCode,
     name: f.name,
     category: f.category || 'General',
     purchaseCost: Number(f.purchaseCost || Math.round(Number(f.minSellingPrice) * 0.8)),
@@ -1042,10 +1043,133 @@ router.post('/parts', requireRoles('owner', 'accountant', 'parts_manager'), asyn
   await logAudit(req.user, {
     branch: 'HQ',
     module: 'Parts & Stock',
-    action: `Added Part ${part.sku}: ${part.name} (HQ:${part.stock.HQ}, B1:${part.stock.B1}, B2:${part.stock.B2}, MRP ${formatINR(part.mrp)}).`,
+    action: `Added Part ${part.sku} (HSN: ${part.hsnCode || '—'}): ${part.name} (HQ:${part.stock.HQ}, B1:${part.stock.B1}, B2:${part.stock.B2}, MRP ${formatINR(part.mrp)}).`,
     severity: 'info',
   });
   return res.status(201).json({ part: sanitizePart(part, req.user.role) });
+});
+
+// ================= BULK PARTS IMPORT FROM EXCEL / CSV (STRICTLY PARTS MANAGER ONLY) =================
+router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    const mode = req.body?.mode === 'skip' ? 'skip' : 'upsert';
+    if (rawItems.length === 0) {
+      return res.status(400).json({ error: 'No valid spare parts rows provided for upload.' });
+    }
+    if (rawItems.length > 10000) {
+      return res.status(400).json({ error: 'Maximum 10,000 parts allowed per bulk upload.' });
+    }
+
+    const dedup = new Map();
+    let skippedInvalid = 0;
+
+    for (const row of rawItems) {
+      const sku = String(row?.sku || '').toUpperCase().trim();
+      const hsnCode = String(row?.hsnCode || '').toUpperCase().trim();
+      const name = String(row?.name || '').trim();
+      const mrp = Math.max(0, Number(row?.mrp || 0));
+      const minSellRaw = Math.max(0, Number(row?.minSellingPrice || 0));
+      const minSellingPrice = minSellRaw > 0 ? minSellRaw : mrp;
+
+      if (!sku || !hsnCode || !name || mrp <= 0) {
+        skippedInvalid += 1;
+        continue;
+      }
+
+      const purchaseCostRaw = Math.max(0, Number(row?.purchaseCost || 0));
+      const purchaseCost = purchaseCostRaw > 0 ? purchaseCostRaw : Math.round(minSellingPrice * 0.8);
+      const stockHQ = Math.max(0, Math.round(Number(row?.stockHQ || 0) || 0));
+      const stockB1 = Math.max(0, Math.round(Number(row?.stockB1 || 0) || 0));
+      const stockB2 = Math.max(0, Math.round(Number(row?.stockB2 || 0) || 0));
+
+      dedup.set(sku, {
+        sku,
+        hsnCode,
+        name,
+        category: String(row?.category || '').trim() || 'General',
+        purchaseCost,
+        minSellingPrice,
+        mrp,
+        fastMoving: true,
+        highValue: Boolean(row?.highValue),
+        stock: { HQ: stockHQ, B1: stockB1, B2: stockB2 },
+        ph: { HQ: stockHQ, B1: stockB1, B2: stockB2 },
+        inTransit: { HQ: 0, B1: 0, B2: 0 },
+        location: String(row?.location || '').trim(),
+        supplier: String(row?.supplier || '').trim(),
+        partNotes: String(row?.partNotes || '').trim(),
+      });
+    }
+
+    const cleanItems = Array.from(dedup.values());
+    if (cleanItems.length === 0) {
+      return res.status(400).json({ error: 'All uploaded rows were invalid (Parts Number, HSN Code, Name & MRP are required).' });
+    }
+
+    const existingDocs = await Part.find({ sku: { $in: cleanItems.map((i) => i.sku) } })
+      .select('sku')
+      .lean();
+    const existingSet = new Set(existingDocs.map((d) => d.sku));
+
+    let inserted = 0;
+    let updated = 0;
+    let skippedExisting = 0;
+    const bulkOps = [];
+
+    for (const item of cleanItems) {
+      if (existingSet.has(item.sku)) {
+        if (mode === 'skip') {
+          skippedExisting += 1;
+        } else {
+          updated += 1;
+          bulkOps.push({
+            updateOne: {
+              filter: { sku: item.sku },
+              update: {
+                $set: {
+                  hsnCode: item.hsnCode,
+                  name: item.name,
+                  category: item.category,
+                  purchaseCost: item.purchaseCost,
+                  minSellingPrice: item.minSellingPrice,
+                  mrp: item.mrp,
+                  highValue: item.highValue,
+                  stock: item.stock,
+                  location: item.location,
+                  supplier: item.supplier,
+                },
+              },
+            },
+          });
+        }
+      } else {
+        inserted += 1;
+        bulkOps.push({ insertOne: { document: item } });
+      }
+    }
+
+    for (let i = 0; i < bulkOps.length; i += 1000) {
+      await Part.bulkWrite(bulkOps.slice(i, i + 1000), { ordered: false });
+    }
+
+    await logAudit(req.user, {
+      branch: 'HQ',
+      module: 'Parts & Stock',
+      action: `PARTS MANAGER BULK UPLOAD (${mode.toUpperCase()}): Inserted ${inserted}, Updated ${updated}, Skipped Existing ${skippedExisting}, Invalid ${skippedInvalid} parts.`,
+      severity: 'info',
+    });
+
+    return res.status(201).json({
+      inserted,
+      updated,
+      skippedExisting,
+      skippedInvalid,
+      totalProcessed: cleanItems.length,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 // ================= PART DETAIL & EDIT (Admin & Accountant edit; Manager view-only; others blocked) =================
@@ -1093,6 +1217,7 @@ router.patch('/parts/:sku', requireRoles('owner', 'accountant', 'parts_manager')
   }
 
   const isOwner = req.user.role === 'owner';
+  if (f.hsnCode !== undefined) part.hsnCode = String(f.hsnCode || '').toUpperCase().trim();
   if (f.name !== undefined) part.name = String(f.name).trim();
   if (f.category !== undefined) part.category = String(f.category).trim();
   if (f.purchaseCost !== undefined) part.purchaseCost = Math.max(0, Number(f.purchaseCost));

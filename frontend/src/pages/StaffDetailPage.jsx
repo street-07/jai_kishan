@@ -468,7 +468,7 @@ export function StaffDetailPage({ portal, user }) {
             </div>
             <div>
               <h1 className="text-sm font-extrabold">
-                {isOwnerPortal ? 'Jai Kishan Traders — Admin Console' : 'Jai Kishan Traders — Office Desk'} · Staff Detail Profile
+                {isOwnerPortal ? 'Jai Kisan Traders — Admin Console' : 'Jai Kisan Traders — Office Desk'} · Staff Detail Profile
               </h1>
               <p className={`text-[11px] ${isOwnerPortal ? 'text-slate-400' : 'text-slate-500'}`}>
                 Signed in: {user?.name} ({user?.role?.toUpperCase()})

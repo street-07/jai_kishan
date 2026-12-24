@@ -803,20 +803,20 @@ export function BillsView({
               onChange={(e) => {
                 const q = e.target.value;
                 setBillPartSearch(q);
-                const matches = parts.filter((p) => `${p.sku} ${p.name}`.toLowerCase().includes(q.toLowerCase().trim()));
+                const matches = parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name}`.toLowerCase().includes(q.toLowerCase().trim()));
                 if (matches.length > 0 && !matches.some((m) => m.sku === form.sku)) {
                   setForm((prev) => ({ ...prev, sku: matches[0].sku }));
                 }
               }}
-              placeholder="Search spare part by SKU or Name..."
+              placeholder="Search spare part by Parts Number, HSN Code or Name..."
               className="mt-1 mb-1.5 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
             />
             <select value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
               {parts
-                .filter((p) => `${p.sku} ${p.name} ${p.category}`.toLowerCase().includes(billPartSearch.toLowerCase().trim()))
+                .filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(billPartSearch.toLowerCase().trim()))
                 .map((p) => (
                   <option key={p.sku} value={p.sku}>
-                    [{p.sku}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs{canSeeMinSell ? ` · Min ₹${p.minSellingPrice}` : ''})
+                    [{p.sku}{p.hsnCode ? ` · HSN:${p.hsnCode}` : ''}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs{canSeeMinSell ? ` · Min ₹${p.minSellingPrice}` : ''})
                   </option>
                 ))}
             </select>

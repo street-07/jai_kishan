@@ -222,7 +222,7 @@ export function OwnerDashboard({ user, onLogout }) {
 
   return (
     <div {...swipeHandlers} className="min-h-screen bg-gradient-to-br from-slate-100 via-emerald-50/30 to-slate-100 text-slate-900 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 dark:text-slate-100">
-      {/* Executive Dark Header — Jai Kishan Traders */}
+      {/* Executive Dark Header — Jai Kisan Traders */}
       <header className="sticky top-0 z-30 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border-b border-emerald-800/60 shadow-lg backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
@@ -232,11 +232,11 @@ export function OwnerDashboard({ user, onLogout }) {
             <button
               onClick={() => navigate('/')}
               className="flex items-center gap-3 text-left group"
-              title="Open Jai Kishan Traders Showroom"
+              title="Open Jai Kisan Traders Showroom"
             >
               <img
                 src="/images/logo.png"
-                alt="Jai Kishan Traders Logo"
+                alt="Jai Kisan Traders Logo"
                 className="h-10 w-10 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
               />
               <div>

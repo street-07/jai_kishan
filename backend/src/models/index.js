@@ -170,6 +170,7 @@ const saleSchema = new mongoose.Schema(
 
 const partSchema = new mongoose.Schema({
   sku: { type: String, unique: true, required: true },
+  hsnCode: { type: String, default: '' },
   name: String,
   category: String,
   purchaseCost: Number,

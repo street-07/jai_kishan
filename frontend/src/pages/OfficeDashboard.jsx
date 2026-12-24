@@ -108,7 +108,10 @@ export function OfficeDashboard({ user, onLogout }) {
       const res = await fn();
       await refresh();
       if (res?.alert) notify(res.alert, 'error');
-      else if (successMsg) notify(successMsg, 'success');
+      else if (successMsg) {
+        const msg = typeof successMsg === 'function' ? successMsg(res) : successMsg;
+        if (msg) notify(msg, 'success');
+      }
       return true;
     } catch (err) {
       if (err?.isCancelled) return false;
@@ -171,18 +174,18 @@ export function OfficeDashboard({ user, onLogout }) {
 
   return (
     <div {...swipeHandlers} className="min-h-screen bg-gradient-to-br from-slate-100 via-sky-50/50 to-emerald-50/30 text-slate-900 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 dark:text-slate-100">
-      {/* Polished Sky-Emerald Operations Header — Jai Kishan Traders */}
+      {/* Polished Sky-Emerald Operations Header — Jai Kisan Traders */}
       <header className="sticky top-0 z-30 border-b border-sky-200/80 bg-white/95 shadow-xs backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate('/')}
               className="flex items-center gap-3 text-left group"
-              title="Open Jai Kishan Traders Showroom"
+              title="Open Jai Kisan Traders Showroom"
             >
               <img
                 src="/images/logo.png"
-                alt="Jai Kishan Traders Logo"
+                alt="Jai Kisan Traders Logo"
                 className="h-10 w-10 rounded-xl border border-emerald-200 bg-white p-0.5 object-contain shadow-md group-hover:scale-105 transition"
               />
               <div>
@@ -355,6 +358,16 @@ export function OfficeDashboard({ user, onLogout }) {
             onDispatchTransfer={(form) => handleAction(() => apiFetch('/api/transfers', { method: 'POST', portal: 'office', body: form }), 'Stock dispatched!')}
             onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'office', body: { qtyReceived } }), 'Arrival verified!')}
             onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'office', body: form }), 'New spare part added to MongoDB!')}
+            onBulkImportParts={
+              user?.role === 'parts_manager'
+                ? (payload) =>
+                    handleAction(
+                      () => apiFetch('/api/parts/bulk', { method: 'POST', portal: 'office', body: payload }),
+                      (res) =>
+                        `Bulk upload complete: ${res?.inserted || 0} added, ${res?.updated || 0} updated${res?.skippedExisting ? `, ${res.skippedExisting} skipped` : ''}!`
+                    )
+                : undefined
+            }
             onEditPart={(sku, form) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { method: 'PATCH', portal: 'office', body: form }), `Spare part ${sku} updated!`)}
             onDeletePart={(sku) => handleAction(() => apiFetch(`/api/parts/${sku}`, { method: 'DELETE', portal: 'office' }), 'Spare part deleted!')}
             onDeleteTransfer={(id) => handleAction(() => apiFetch(`/api/transfers/${id}`, { method: 'DELETE', portal: 'office' }), 'Stock transfer deleted!')}
