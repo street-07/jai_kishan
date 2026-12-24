@@ -1,16 +1,46 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, Eye, EyeOff, KeyRound, Lock, Mail, ShieldAlert, ShieldCheck, Trash2, User } from 'lucide-react';
 import { apiFetch, setToken } from '../api';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { Modal } from '../components/Modal';
-import { clearSavedCredentials, getSavedCredentials, markPendingSavePrompt } from '../utils/credentialStore';
+import { getSavedAccounts, markPendingSavePrompt, removeSavedCredential } from '../utils/credentialStore';
 
 export function OwnerLogin({ onAuthSuccess }) {
   const navigate = useNavigate();
-  const [savedCred, setSavedCred] = useState(() => getSavedCredentials('owner'));
-  const [email, setEmail] = useState(savedCred?.email || '');
-  const [password, setPassword] = useState(savedCred?.password || '');
+  const [savedAccounts, setSavedAccounts] = useState(() => getSavedAccounts('owner'));
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showSavedPicker, setShowSavedPicker] = useState(false);
+  const emailPickerRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (emailPickerRef.current && !emailPickerRef.current.contains(e.target)) {
+        setShowSavedPicker(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setShowSavedPicker(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
+
+  const query = email.trim().toLowerCase();
+  const isExactSaved = savedAccounts.some((acc) => acc.email.toLowerCase() === query);
+  const visibleAccounts =
+    !query || isExactSaved
+      ? savedAccounts
+      : savedAccounts.filter(
+          (acc) =>
+            acc.email.toLowerCase().includes(query) ||
+            (acc.name && acc.name.toLowerCase().includes(query))
+        );
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -170,20 +200,99 @@ export function OwnerLogin({ onAuthSuccess }) {
             )}
 
             <form onSubmit={handleSubmit} autoComplete="off" className="mt-5 space-y-4">
-              <label className="block text-xs font-semibold text-slate-200">
-                Admin Email
-                <input
-                  type="email"
-                  name="owner_admin_email"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter Admin Email"
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-                />
-              </label>
+              <div ref={emailPickerRef} className="relative">
+                <label className="block text-xs font-semibold text-slate-200">
+                  Admin Email
+                  <div className="relative mt-1.5">
+                    <input
+                      type="email"
+                      name="owner_admin_email"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      required
+                      value={email}
+                      onFocus={() => {
+                        if (savedAccounts.length > 0) setShowSavedPicker(true);
+                      }}
+                      onClick={() => {
+                        if (savedAccounts.length > 0) setShowSavedPicker(true);
+                      }}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (savedAccounts.length > 0) setShowSavedPicker(true);
+                      }}
+                      placeholder="Enter Admin Email"
+                      className={`w-full rounded-xl border border-slate-700 bg-slate-950/80 py-2.5 pl-3.5 text-sm text-white outline-none focus:border-emerald-500 ${
+                        savedAccounts.length > 0 ? 'pr-9' : 'pr-3.5'
+                      }`}
+                    />
+                    {savedAccounts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowSavedPicker((v) => !v)}
+                        title="Choose saved Admin ID"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                      >
+                        <ChevronDown className={`h-4 w-4 transition-transform ${showSavedPicker ? 'rotate-180' : ''}`} />
+                      </button>
+                    )}
+                  </div>
+                </label>
+
+                {showSavedPicker && visibleAccounts.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-emerald-500/40 bg-slate-950/95 shadow-2xl backdrop-blur-md">
+                    <div className="border-b border-slate-800 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                      Saved Admin Logins ({visibleAccounts.length})
+                    </div>
+                    <div className="max-h-52 divide-y divide-slate-800/80 overflow-y-auto">
+                      {visibleAccounts.map((acc) => (
+                        <div
+                          key={acc.email}
+                          className="flex items-center justify-between gap-2 px-3 py-2 transition hover:bg-emerald-950/50"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmail(acc.email);
+                              setPassword(acc.password);
+                              setShowSavedPicker(false);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                          >
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
+                              <User className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold text-white">{acc.email}</span>
+                              {acc.name && (
+                                <span className="block truncate text-[10px] text-slate-400">{acc.name}</span>
+                              )}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSavedCredential('owner', acc.email);
+                              const updated = getSavedAccounts('owner');
+                              setSavedAccounts(updated);
+                              if (email.trim().toLowerCase() === acc.email.toLowerCase()) {
+                                setEmail('');
+                                setPassword('');
+                              }
+                              if (updated.length === 0) setShowSavedPicker(false);
+                            }}
+                            title="Remove saved login"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-950/70 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <label className="block text-xs font-semibold text-slate-200">
                 Password
@@ -231,23 +340,6 @@ export function OwnerLogin({ onAuthSuccess }) {
             </form>
 
             <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-[11px] text-slate-400">
-              {savedCred && (
-                <div className="mb-2 flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-950/50 px-2.5 py-1.5 text-[11px] text-emerald-300">
-                  <span>Saved Login Loaded ({savedCred.email})</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearSavedCredentials('owner');
-                      setSavedCred(null);
-                      setEmail('');
-                      setPassword('');
-                    }}
-                    className="text-rose-300 hover:underline"
-                  >
-                    Forget
-                  </button>
-                </div>
-              )}
               <div className="text-center">
                 Office staff ho?{' '}
                 <Link to="/office/login" className="font-semibold text-sky-400 underline">
