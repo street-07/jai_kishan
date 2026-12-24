@@ -279,7 +279,15 @@ export function StaffView({ users, onCreateUser, onUpdateUser, onDeleteUser, onT
           </label>
           <label className="text-xs font-medium text-slate-700">
             Role
-            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
+            <select
+              value={form.role}
+              onChange={(e) => {
+                const nextRole = e.target.value;
+                const defaultBranch = nextRole === 'storekeeper' ? (form.branch === 'ALL' ? 'B2' : form.branch) : 'ALL';
+                setForm({ ...form, role: nextRole, branch: defaultBranch });
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            >
               <option value="manager">Showroom Manager</option>
               <option value="accountant">Accountant</option>
               <option value="storekeeper">Branch Storekeeper</option>

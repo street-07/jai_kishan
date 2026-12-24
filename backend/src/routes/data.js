@@ -51,9 +51,13 @@ function logAudit(user, { branch, module, action, severity = 'info' }) {
   }).catch((err) => console.error('[AuditLog Error]', err.message));
 }
 
-// Helper: branch scope filter for office staff
+// Helper: branch scope filter for office staff (Accountant & Owner always see all 3 offices)
+function hasAllBranchAccess(user) {
+  return user?.role === 'owner' || user?.role === 'accountant' || user?.branch === 'ALL';
+}
+
 function branchScopeQuery(user) {
-  if (user.role === 'owner' || user.branch === 'ALL') return {};
+  if (hasAllBranchAccess(user)) return {};
   return { branch: user.branch };
 }
 
@@ -426,7 +430,7 @@ router.post('/sales', requireRoles('owner', 'manager', 'accountant'), async (req
   const hasBroker = Boolean(effectiveBrokerId || customBrokerName);
   const brokerIssues = hasBroker ? validateBroker(broker, brokers) : [];
   const insOk = isInsuranceValid(form.insuranceCode);
-  const branch = req.user.role === 'owner' ? form.branch || 'HQ' : req.user.branch === 'ALL' ? form.branch || 'HQ' : req.user.branch;
+  const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
 
   const sale = await Sale.create({
     id,
@@ -600,7 +604,7 @@ router.post('/sales/reconcile-bank', requireRoles('owner', 'accountant'), async 
 router.get('/sales/:id', requireRoles('owner', 'manager', 'accountant', 'storekeeper'), async (req, res) => {
   const s = await Sale.findOne({ id: req.params.id });
   if (!s) return res.status(404).json({ error: 'Customer deal not found.' });
-  if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && s.branch !== req.user.branch) {
+  if (!hasAllBranchAccess(req.user) && s.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Access denied: Customer belongs to another branch.' });
   }
   const brokers = await Broker.find();
@@ -924,7 +928,7 @@ router.post('/old-tractors', requireRoles('owner', 'manager'), async (req, res) 
   if (!form.sellerName || !form.brand || !form.model || !form.purchasePrice) {
     return res.status(400).json({ error: 'Seller Name, Brand, Model, and Purchase Price are required.' });
   }
-  const branch = req.user.role === 'owner' || req.user.branch === 'ALL' ? form.branch || 'HQ' : req.user.branch;
+  const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
   const count = await OldTractorPurchase.countDocuments();
   const id = `OTP-${String(count + 1).padStart(2, '0')}-${Date.now().toString().slice(-2)}`;
 
@@ -1295,7 +1299,7 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
   const form = req.body || {};
   const qty = Math.max(1, Number(form.qty || 1));
   const book = await BillBook.findOne({ id: form.bookId });
-  const branch = req.user.branch !== 'ALL' && req.user.role !== 'owner'
+  const branch = !hasAllBranchAccess(req.user)
     ? req.user.branch
     : book?.branch || form.branch || 'HQ';
 
@@ -1399,7 +1403,7 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
 router.patch('/manual-bills/:id', requireRoles('owner', 'accountant', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const bill = await ManualBill.findOne({ id: req.params.id });
   if (!bill) return res.status(404).json({ error: 'Bill not found.' });
-  if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && bill.branch !== req.user.branch) {
+  if (!hasAllBranchAccess(req.user) && bill.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Cannot edit bill belonging to another branch.' });
   }
 
@@ -1531,7 +1535,7 @@ router.patch('/manual-bills/:id/approve', requireRoles('accountant'), async (req
 router.patch('/manual-bills/:id/pay', requireRoles('owner', 'accountant', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const bill = await ManualBill.findOne({ id: req.params.id });
   if (!bill) return res.status(404).json({ error: 'Bill not found.' });
-  if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && bill.branch !== req.user.branch) {
+  if (!hasAllBranchAccess(req.user) && bill.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Cannot collect payment for another branch bill.' });
   }
   const reqAmt = Number(req.body?.amount || 0);
@@ -1708,7 +1712,7 @@ router.post('/expenses', requireRoles('owner', 'accountant', 'manager', 'storeke
 
   const count = await Expense.countDocuments();
   const id = `EXP-${506 + count}-${Date.now().toString().slice(-2)}`;
-  const branch = req.user.role === 'owner' ? form.branch || 'HQ' : req.user.branch === 'ALL' ? form.branch || 'HQ' : req.user.branch;
+  const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
 
   // Every expense added by anyone stays Pending until Accountant approves it!
   const exp = await Expense.create({
@@ -1755,7 +1759,7 @@ router.post('/expenses', requireRoles('owner', 'accountant', 'manager', 'storeke
 router.patch('/expenses/:id', requireRoles('owner', 'accountant', 'manager', 'storekeeper'), async (req, res) => {
   const exp = await Expense.findOne({ id: req.params.id });
   if (!exp) return res.status(404).json({ error: 'Expense not found.' });
-  if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && exp.branch !== req.user.branch) {
+  if (!hasAllBranchAccess(req.user) && exp.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Cannot edit expense from another branch.' });
   }
 
@@ -1962,7 +1966,7 @@ router.delete('/job-cards/:id', requireRoles('owner'), async (req, res) => {
 router.post('/scrap', async (req, res) => {
   const form = req.body || {};
   if (!form.item) return res.status(400).json({ error: 'Scrap item description is required.' });
-  const branch = req.user.role === 'owner' || req.user.branch === 'ALL' ? form.branch || 'HQ' : req.user.branch;
+  const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
   const count = await ScrapItem.countDocuments();
   const id = `SCR-${String(count + 1).padStart(2, '0')}-${Date.now().toString().slice(-2)}`;
 
@@ -1998,7 +2002,7 @@ router.post('/scrap', async (req, res) => {
 router.patch('/scrap/:id', async (req, res) => {
   const sc = await ScrapItem.findOne({ id: req.params.id });
   if (!sc) return res.status(404).json({ error: 'Scrap item not found.' });
-  if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && sc.branch !== req.user.branch) {
+  if (!hasAllBranchAccess(req.user) && sc.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Cannot edit scrap belonging to another branch.' });
   }
   const { estValue, status, weightKg, qty, notes, mistryName, customerName } = req.body || {};
@@ -2046,7 +2050,7 @@ router.patch('/scrap/:id', async (req, res) => {
 router.post('/scrap/:id/sell', async (req, res) => {
   const sc = await ScrapItem.findOne({ id: req.params.id });
   if (!sc) return res.status(404).json({ error: 'Scrap item not found.' });
-  if (req.user.role !== 'owner' && req.user.branch !== 'ALL' && sc.branch !== req.user.branch) {
+  if (!hasAllBranchAccess(req.user) && sc.branch !== req.user.branch) {
     return res.status(403).json({ error: 'Cannot sell scrap belonging to another branch.' });
   }
   const { soldAmount, buyerName, buyerPhone, buyerPlace, paymentMode, notes } = req.body || {};
@@ -2104,7 +2108,7 @@ router.post('/fuel', requireRoles('owner', 'accountant'), async (req, res) => {
   const { efficiency, flags } = checkFuelFraud(form);
   const count = await FuelLog.countDocuments();
   const id = `FL-${905 + count}-${Date.now().toString().slice(-2)}`;
-  const branch = req.user.role === 'owner' ? form.branch || 'HQ' : req.user.branch === 'ALL' ? form.branch || 'HQ' : req.user.branch;
+  const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
 
   const entry = await FuelLog.create({
     id,
@@ -2207,7 +2211,7 @@ router.post('/installments', requireRoles('owner', 'manager', 'customer_support'
   if (!f.customer || !f.tractorModel || !f.nextInstallmentDate || !f.message) {
     return res.status(400).json({ error: 'Customer, Tractor Model, Next Installment Date, and Message are required.' });
   }
-  const branch = req.user.role === 'owner' || req.user.branch === 'ALL' ? f.branch || 'HQ' : req.user.branch;
+  const branch = hasAllBranchAccess(req.user) ? f.branch || 'HQ' : req.user.branch;
   const count = await InstallmentReminder.countDocuments();
   const id = `INS-${String(count + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
 

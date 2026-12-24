@@ -266,7 +266,9 @@ export function BillsView({
               <Building2 className="h-3.5 w-3.5" /> Office:
             </span>
             {(isStorekeeper
-              ? branches.map((b) => ({ id: b.id, label: `${b.short} (My Branch)` }))
+              ? branches
+                  .filter((b) => b.id === branchFilter)
+                  .map((b) => ({ id: b.id, label: `${b.short} (My Branch)` }))
               : [{ id: 'ALL', label: 'All 3 Offices' }, ...branches.map((b) => ({ id: b.id, label: b.short }))]
             ).map((tab) => (
               <button

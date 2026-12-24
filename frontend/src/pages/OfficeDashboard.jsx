@@ -72,7 +72,7 @@ export function OfficeDashboard({ user, onLogout }) {
 
   const t = UI_TEXT[lang];
   const allowedTabs = ROLE_TABS[user?.role] || ['home'];
-  const branchScope = user?.branch === 'ALL' ? 'ALL' : user?.branch || 'HQ';
+  const branchScope = user?.role === 'accountant' || user?.branch === 'ALL' ? 'ALL' : user?.branch || 'HQ';
 
   const notify = (msg, tone = 'success') => {
     setToast({ msg, tone });
