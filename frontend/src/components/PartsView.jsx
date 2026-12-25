@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  Eye,
   FileSpreadsheet,
   PackageCheck,
   Plus,
@@ -33,7 +34,6 @@ export function PartsView({
   transfers,
   onDispatchTransfer,
   onReceiveTransfer,
-  onReceiveBatchTransfers,
   onAddPart,
   onBulkImportParts,
   onReceiveCompanyTransit,
@@ -44,6 +44,8 @@ export function PartsView({
 }) {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showTransferConfirm, setShowTransferConfirm] = useState(false);
+  const [viewTransferTarget, setViewTransferTarget] = useState(null);
+  const [receiveItems, setReceiveItems] = useState([]); // [{ sku, partName, qtyDispatched, qtyReceived }]
   const [dispatchSubmitting, setDispatchSubmitting] = useState(false);
   const [dispatchItems, setDispatchItems] = useState([]); // [{ sku, qty }]
   const [dispatchError, setDispatchError] = useState('');
@@ -262,20 +264,6 @@ export function PartsView({
   const dispatchTotalQty = dispatchReviewItems.reduce((s, x) => s + x.qty, 0);
   const hasInvalidDispatchRow = dispatchReviewItems.some((x) => x.qty <= 0 || x.qty > x.avail);
 
-  const pendingBatches = useMemo(() => {
-    const groups = new Map();
-    for (const tr of transfers) {
-      if (tr.status !== 'In-Transit' || !tr.batchId) continue;
-      if (!groups.has(tr.batchId)) {
-        groups.set(tr.batchId, { batchId: tr.batchId, fromBranch: tr.fromBranch, toBranch: tr.toBranch, count: 0, totalQty: 0, date: tr.date });
-      }
-      const g = groups.get(tr.batchId);
-      g.count += 1;
-      g.totalQty += Number(tr.qtyDispatched || 0);
-    }
-    return Array.from(groups.values());
-  }, [transfers]);
-
   const handleOpenTransferConfirm = (e) => {
     e.preventDefault();
     setDispatchError('');
@@ -405,6 +393,19 @@ export function PartsView({
   const openReceive = (tr) => {
     setReceiveTarget(tr);
     setReceiveQty(tr.qtyDispatched);
+    if (Array.isArray(tr.items) && tr.items.length > 0) {
+      setReceiveItems(
+        tr.items.map((it) => ({
+          sku: it.sku,
+          hsnCode: it.hsnCode || '',
+          partName: it.partName || it.sku,
+          qtyDispatched: Number(it.qtyDispatched || 0),
+          qtyReceived: Number(it.qtyDispatched || 0),
+        }))
+      );
+    } else {
+      setReceiveItems([]);
+    }
   };
 
   const openReceiveCompanyTransit = (p) => {
@@ -424,10 +425,23 @@ export function PartsView({
     if (ok !== false) setCompanyTransitTarget(null);
   };
 
-  const confirmReceive = (e) => {
+  const confirmReceive = async (e) => {
     e.preventDefault();
-    onReceiveTransfer(receiveTarget.id, Number(receiveQty));
+    if (!receiveTarget) return;
+    if (receiveItems.length > 1) {
+      await onReceiveTransfer(receiveTarget.id, {
+        items: receiveItems.map((it) => ({ sku: it.sku, qtyReceived: Number(it.qtyReceived || 0) })),
+      });
+    } else if (receiveItems.length === 1) {
+      await onReceiveTransfer(receiveTarget.id, {
+        qtyReceived: Number(receiveQty),
+        items: [{ sku: receiveItems[0].sku, qtyReceived: Number(receiveQty) }],
+      });
+    } else {
+      await onReceiveTransfer(receiveTarget.id, Number(receiveQty));
+    }
     setReceiveTarget(null);
+    setReceiveItems([]);
   };
 
   const resetBulkState = () => {
@@ -818,69 +832,76 @@ export function PartsView({
             </div>
           </div>
           <div className="divide-y divide-slate-100">
-            {pendingBatches.length > 0 && onReceiveBatchTransfers && (
-              <div className="bg-emerald-50/70 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold text-emerald-950">
-                  Multi-Part Dispatch Challans Pending Verification:
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {pendingBatches.map((b) => (
-                    <button
-                      key={b.batchId}
-                      type="button"
-                      onClick={() => onReceiveBatchTransfers(b.batchId)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 shadow-xs"
-                    >
-                      <PackageCheck className="h-3.5 w-3.5" /> Verify Full Challan {b.batchId} ({b.fromBranch} → {b.toBranch} · {b.count} parts / {b.totalQty} pcs)
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
             {transfersPage.paginatedItems.length === 0 ? (
               <div className="px-5 py-10 text-center text-xs text-slate-500">No transfers found for selected filter.</div>
             ) : (
-              transfersPage.paginatedItems.map((tr) => (
-                <div key={tr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-slate-900">{tr.id}</span>
-                      {tr.batchId && <Badge tone="slate">Challan: {tr.batchId}</Badge>}
-                      <Badge tone="blue">From: {tr.fromBranch} → To: {tr.toBranch}</Badge>
-                      {tr.status === 'In-Transit' && <Badge tone="amber">In-Transit</Badge>}
-                      {tr.status === 'Verified' && <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Verified</Badge>}
-                      {isOwner && tr.status === 'Shortage Flagged' && <Badge tone="red"><AlertTriangle className="h-3 w-3" /> Shortage Flagged</Badge>}
-                    </div>
-                    <p className="mt-1 text-sm font-semibold text-slate-800">
-                      {tr.partName} <span className="text-slate-500 font-normal">({tr.sku})</span>
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Dispatched: <strong>{tr.qtyDispatched}</strong> · Received: <strong>{tr.qtyReceived ?? 'Pending'}</strong> · {tr.note}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {tr.status === 'In-Transit' && (
-                      <button
-                        onClick={() => openReceive(tr)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                      >
-                        <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
-                      </button>
-                    )}
-                    {canDeleteParts && (
-                      <div className="border-l border-slate-200 pl-2">
-                        <button
-                          onClick={() => onDeleteTransfer?.(tr.id)}
-                          className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
-                          title="Delete Transfer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+              transfersPage.paginatedItems.map((tr) => {
+                const itemsList = Array.isArray(tr.items) && tr.items.length > 0 ? tr.items : [];
+                const isMulti = itemsList.length > 1;
+                return (
+                  <div key={tr.id} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-slate-900">{tr.id}</span>
+                        {tr.batchId && <Badge tone="slate">Challan: {tr.batchId}</Badge>}
+                        <Badge tone="blue">From: {tr.fromBranch} → To: {tr.toBranch}</Badge>
+                        {isMulti && <Badge tone="violet">{itemsList.length} Spare Parts</Badge>}
+                        {tr.status === 'In-Transit' && <Badge tone="amber">In-Transit</Badge>}
+                        {tr.status === 'Verified' && <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Verified</Badge>}
+                        {isOwner && tr.status === 'Shortage Flagged' && <Badge tone="red"><AlertTriangle className="h-3 w-3" /> Shortage Flagged</Badge>}
                       </div>
-                    )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-800">
+                          {isMulti ? `${itemsList.length} Spare Parts in 1 Transit Bill` : tr.partName}{' '}
+                          {!isMulti && <span className="text-slate-500 font-normal">({tr.sku})</span>}
+                        </p>
+                        {isMulti && (
+                          <button
+                            type="button"
+                            onClick={() => setViewTransferTarget(tr)}
+                            className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                          >
+                            <Eye className="h-3 w-3" /> View {itemsList.length} Items
+                          </button>
+                        )}
+                      </div>
+                      {isMulti && itemsList.length <= 5 && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {itemsList.map((it, idx) => (
+                            <span key={`${it.sku}-${idx}`} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                              <span className="font-mono font-bold text-slate-900">{it.sku}</span> {it.partName} × <strong>{it.qtyDispatched}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-xs text-slate-500">
+                        Total Dispatched: <strong>{tr.qtyDispatched} pcs</strong> · Received: <strong>{tr.qtyReceived ?? 'Pending'}</strong> · {tr.note}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {tr.status === 'In-Transit' && (
+                        <button
+                          onClick={() => openReceive(tr)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
+                        </button>
+                      )}
+                      {canDeleteParts && (
+                        <div className="border-l border-slate-200 pl-2">
+                          <button
+                            onClick={() => onDeleteTransfer?.(tr.id)}
+                            className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100"
+                            title="Delete Transfer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
           <PaginationBar
@@ -1280,11 +1301,12 @@ export function PartsView({
         </div>
       </Modal>
 
-      {/* Verify Receipt Modal (Clearly displays From -> To) */}
+      {/* Verify Receipt Modal (Supports both Single Part and Multi-Part Challan in 1 Transit) */}
       <Modal
         open={!!receiveTarget}
-        onClose={() => setReceiveTarget(null)}
-        title={`Verify Arrival — ${receiveTarget?.id}`}
+        onClose={() => { setReceiveTarget(null); setReceiveItems([]); }}
+        size={receiveItems.length > 1 ? 'max-w-3xl' : 'max-w-xl'}
+        title={`Verify Arrival — ${receiveTarget?.id}${receiveTarget?.batchId ? ` (${receiveTarget.batchId})` : ''}`}
         subtitle={receiveTarget ? `Transfer Route: ${BRANCH_NAMES[receiveTarget.fromBranch] || receiveTarget.fromBranch} → ${BRANCH_NAMES[receiveTarget.toBranch] || receiveTarget.toBranch}` : ''}
       >
         {receiveTarget && (
@@ -1295,18 +1317,121 @@ export function PartsView({
                 <span className="font-bold text-emerald-800">To: {BRANCH_NAMES[receiveTarget.toBranch] || receiveTarget.toBranch}</span>
               </div>
               <div className="border-t border-sky-200/70 pt-1.5">
-                <strong>{receiveTarget.partName}</strong> ({receiveTarget.sku}) · Dispatched: <strong>{receiveTarget.qtyDispatched} pcs</strong>
+                {receiveItems.length > 1 ? (
+                  <>
+                    <strong>{receiveItems.length} Spare Parts</strong> · Total Dispatched: <strong>{receiveTarget.qtyDispatched} pcs</strong>
+                  </>
+                ) : (
+                  <>
+                    <strong>{receiveTarget.partName}</strong> ({receiveTarget.sku}) · Dispatched: <strong>{receiveTarget.qtyDispatched} pcs</strong>
+                  </>
+                )}
               </div>
             </div>
-            <label className="block text-xs font-medium text-slate-700">
-              Actual Physical Count Received at {receiveTarget.toBranch}
-              <input type="number" min="0" max={receiveTarget.qtyDispatched} value={receiveQty} onChange={(e) => setReceiveQty(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" />
-            </label>
+
+            {receiveItems.length > 1 ? (
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="max-h-[45vh] overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                      <tr>
+                        <th className="px-3 py-2">#</th>
+                        <th className="px-3 py-2">Parts Number / Description</th>
+                        <th className="px-3 py-2 text-center">Dispatched</th>
+                        <th className="px-3 py-2 text-center w-32">Received at {receiveTarget.toBranch}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {receiveItems.map((it, idx) => (
+                        <tr key={`${it.sku}-${idx}`} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                          <td className="px-3 py-2">
+                            <div className="font-mono text-[11px] font-bold text-slate-900">{it.sku}</div>
+                            <div className="text-xs text-slate-700">{it.partName}</div>
+                          </td>
+                          <td className="px-3 py-2 text-center font-bold text-slate-700">{it.qtyDispatched} pcs</td>
+                          <td className="px-3 py-2 text-center">
+                            <input
+                              type="number"
+                              min="0"
+                              max={it.qtyDispatched}
+                              value={it.qtyReceived}
+                              onChange={(e) => {
+                                const val = Math.max(0, Math.min(it.qtyDispatched, Number(e.target.value || 0)));
+                                setReceiveItems((prev) =>
+                                  prev.map((row, rIdx) => (rIdx === idx ? { ...row, qtyReceived: val } : row))
+                                );
+                              }}
+                              className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-center text-xs font-bold"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <label className="block text-xs font-medium text-slate-700">
+                Actual Physical Count Received at {receiveTarget.toBranch}
+                <input type="number" min="0" max={receiveTarget.qtyDispatched} value={receiveQty} onChange={(e) => setReceiveQty(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" />
+              </label>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setReceiveTarget(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="button" onClick={() => { setReceiveTarget(null); setReceiveItems([]); }} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
               <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white">Confirm Verification</button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* View All Parts Inside a Multi-Item Transit Challan */}
+      <Modal
+        open={!!viewTransferTarget}
+        onClose={() => setViewTransferTarget(null)}
+        size="max-w-3xl"
+        title={`Transit Bill Items — ${viewTransferTarget?.id}${viewTransferTarget?.batchId ? ` (${viewTransferTarget.batchId})` : ''}`}
+        subtitle={viewTransferTarget ? `${viewTransferTarget.fromBranch} → ${viewTransferTarget.toBranch} · ${viewTransferTarget.date} · ${viewTransferTarget.status}` : ''}
+      >
+        {viewTransferTarget && (
+          <div className="space-y-3">
+            <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2">Parts Number / Description</th>
+                    <th className="px-3 py-2 text-center">Dispatched</th>
+                    <th className="px-3 py-2 text-center">Received</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {(viewTransferTarget.items || []).map((it, idx) => (
+                    <tr key={`${it.sku}-${idx}`}>
+                      <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                      <td className="px-3 py-2">
+                        <div className="font-mono text-[11px] font-bold text-slate-900">
+                          {it.sku}
+                          {it.hsnCode ? <span className="ml-1.5 text-slate-400">HSN: {it.hsnCode}</span> : null}
+                        </div>
+                        <div className="text-xs text-slate-700">{it.partName}</div>
+                      </td>
+                      <td className="px-3 py-2 text-center font-bold">{it.qtyDispatched} pcs</td>
+                      <td className="px-3 py-2 text-center font-semibold text-emerald-700">
+                        {it.qtyReceived !== null && it.qtyReceived !== undefined ? `${it.qtyReceived} pcs` : 'Pending'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs">
+              <span>Total Parts: <strong>{(viewTransferTarget.items || []).length}</strong></span>
+              <span>Total Dispatched: <strong>{viewTransferTarget.qtyDispatched} pcs</strong></span>
+              <span>Status: <strong>{viewTransferTarget.status}</strong></span>
+            </div>
+          </div>
         )}
       </Modal>
 

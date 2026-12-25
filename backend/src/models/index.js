@@ -226,6 +226,20 @@ const transferSchema = new mongoose.Schema(
     qtyReceived: { type: Number, default: null },
     unitPrice: { type: Number, default: 0 },
     totalTransferPrice: { type: Number, default: 0 },
+    items: {
+      type: [
+        {
+          sku: { type: String, required: true },
+          hsnCode: { type: String, default: '' },
+          partName: { type: String, default: '' },
+          qtyDispatched: { type: Number, required: true },
+          qtyReceived: { type: Number, default: null },
+          unitPrice: { type: Number, default: 0 },
+          totalTransferPrice: { type: Number, default: 0 },
+        },
+      ],
+      default: [],
+    },
     status: String,
     requestedBy: String,
     photoAttached: Boolean,

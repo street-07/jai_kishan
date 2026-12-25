@@ -1495,8 +1495,8 @@ router.get('/parts/:sku', requireRoles('owner', 'accountant', 'manager', 'parts_
   if (!part) return res.status(404).json({ error: `Spare part ${sku} not found.` });
 
   const [transfers, bills] = await Promise.all([
-    Transfer.find({ sku }).sort({ createdAt: -1 }).limit(20),
-    ManualBill.find({ sku }).sort({ createdAt: -1 }).limit(20),
+    Transfer.find({ $or: [{ sku }, { 'items.sku': sku }] }).sort({ createdAt: -1 }).limit(20),
+    ManualBill.find({ $or: [{ sku }, { 'items.sku': sku }] }).sort({ createdAt: -1 }).limit(20),
   ]);
 
   return res.json({
@@ -1675,25 +1675,61 @@ router.delete('/parts/:sku', requireRoles('owner', 'parts_manager'), async (req,
   return res.json({ deletedSku: part.sku });
 });
 
+function getTransferItemLines(tr) {
+  if (Array.isArray(tr?.items) && tr.items.length > 0) {
+    return tr.items;
+  }
+  if (tr?.sku) {
+    return [
+      {
+        sku: tr.sku,
+        partName: tr.partName || tr.sku,
+        qtyDispatched: Number(tr.qtyDispatched || 0),
+        qtyReceived: tr.qtyReceived,
+        unitPrice: Number(tr.unitPrice || 0),
+        totalTransferPrice: Number(tr.totalTransferPrice || 0),
+      },
+    ];
+  }
+  return [];
+}
+
 router.delete('/transfers/:id', requireRoles('owner', 'parts_manager'), async (req, res) => {
   const tr = await Transfer.findOne({ id: req.params.id });
   if (!tr) return res.status(404).json({ error: 'Transfer record not found.' });
 
+  const itemLines = getTransferItemLines(tr);
   if (tr.status === 'In-Transit') {
-    const part = await Part.findOne({ sku: tr.sku });
-    if (part) {
-      const fromBr = tr.fromBranch || 'HQ';
-      part.stock[fromBr] = Number(part.stock[fromBr] || 0) + Number(tr.qtyDispatched || 0);
-      part.inTransit[tr.toBranch] = Math.max(0, Number(part.inTransit[tr.toBranch] || 0) - Number(tr.qtyDispatched || 0));
-      part.markModified('stock');
-      part.markModified('inTransit');
-      await part.save();
+    const fromBr = tr.fromBranch || 'HQ';
+    const partBulkOps = itemLines.map((row) => ({
+      updateOne: {
+        filter: { sku: row.sku },
+        update: {
+          $inc: {
+            [`stock.${fromBr}`]: Number(row.qtyDispatched || 0),
+            [`inTransit.${tr.toBranch}`]: -Number(row.qtyDispatched || 0),
+          },
+        },
+      },
+    }));
+    if (partBulkOps.length > 0) {
+      await Part.bulkWrite(partBulkOps);
+      await Part.updateMany(
+        { sku: { $in: itemLines.map((r) => r.sku) }, [`inTransit.${tr.toBranch}`]: { $lt: 0 } },
+        { $set: { [`inTransit.${tr.toBranch}`]: 0 } }
+      );
     }
-  } else if (tr.qtyReceived > 0 && tr.unitPrice > 0) {
-    const destBranch = await Branch.findOne({ id: tr.toBranch });
-    if (destBranch) {
-      destBranch.transferAddedTotal = Math.max(0, Number(destBranch.transferAddedTotal || 0) - Number(tr.qtyReceived) * Number(tr.unitPrice));
-      await destBranch.save();
+  } else if (Number(tr.totalTransferPrice || 0) > 0 || (Number(tr.qtyReceived || 0) > 0 && Number(tr.unitPrice || 0) > 0)) {
+    const deductVal =
+      Array.isArray(tr.items) && tr.items.length > 0
+        ? tr.items.reduce((s, r) => s + Number(r.totalTransferPrice || Number(r.qtyReceived || 0) * Number(r.unitPrice || 0)), 0)
+        : Number(tr.qtyReceived || 0) * Number(tr.unitPrice || 0);
+    if (deductVal > 0) {
+      const destBranch = await Branch.findOne({ id: tr.toBranch });
+      if (destBranch) {
+        destBranch.transferAddedTotal = Math.max(0, Number(destBranch.transferAddedTotal || 0) - deductVal);
+        await destBranch.save();
+      }
     }
   }
   await Transfer.deleteOne({ id: tr.id });
@@ -1706,7 +1742,7 @@ router.delete('/transfers/:id', requireRoles('owner', 'parts_manager'), async (r
   return res.json({ deletedId: tr.id });
 });
 
-// ================= MULTI-BRANCH STOCK TRANSFERS (Dynamic From -> To + Transfer Price Ledger) =================
+// ================= MULTI-BRANCH STOCK TRANSFERS (1 Bill = 1 Transfer Doc + Transfer Price Ledger) =================
 router.post('/transfers', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const { fromBranch = 'HQ', toBranch = 'B1', sku, qty, note } = req.body || {};
   const q = Number(qty);
@@ -1740,6 +1776,17 @@ router.post('/transfers', requireRoles('owner', 'manager', 'storekeeper', 'parts
     qtyReceived: null,
     unitPrice,
     totalTransferPrice,
+    items: [
+      {
+        sku,
+        hsnCode: part.hsnCode || '',
+        partName: part.name,
+        qtyDispatched: q,
+        qtyReceived: null,
+        unitPrice,
+        totalTransferPrice,
+      },
+    ],
     status: 'In-Transit',
     requestedBy: req.user.name,
     photoAttached: false,
@@ -1756,7 +1803,7 @@ router.post('/transfers', requireRoles('owner', 'manager', 'storekeeper', 'parts
   return res.status(201).json({ transfer: tr });
 });
 
-// Multi-item Challan Dispatch (50+ parts in a single dispatch bill)
+// Multi-item Challan Dispatch: creates ONE single Transfer document containing all 50+ items!
 router.post('/transfers/batch', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const { fromBranch = 'HQ', toBranch = 'B1', items = [], note = '' } = req.body || {};
   if (!fromBranch || !toBranch || fromBranch === toBranch) {
@@ -1798,15 +1845,14 @@ router.post('/transfers/batch', requireRoles('owner', 'manager', 'storekeeper', 
   const today = todayISTDate();
   const baseCount = await Transfer.countDocuments();
   const tsSuffix = Date.now().toString().slice(-3);
+  const transferId = `IBT-${883 + baseCount + 1}-${tsSuffix}`;
 
   const partBulkOps = [];
-  const transferDocs = [];
+  const itemLines = [];
   let totalQty = 0;
   let totalValue = 0;
 
-  let idx = 0;
   for (const [sku, q] of qtyBySku.entries()) {
-    idx += 1;
     const part = partMap.get(sku);
     const unitPrice = Number(part.minSellingPrice || 0);
     const rowValue = q * unitPrice;
@@ -1825,175 +1871,159 @@ router.post('/transfers/batch', requireRoles('owner', 'manager', 'storekeeper', 
       },
     });
 
-    transferDocs.push({
-      id: `IBT-${883 + baseCount + idx}-${tsSuffix}-${idx}`,
-      batchId,
-      date: today,
-      fromBranch,
-      toBranch,
+    itemLines.push({
       sku,
+      hsnCode: part.hsnCode || '',
       partName: part.name,
       qtyDispatched: q,
       qtyReceived: null,
       unitPrice,
       totalTransferPrice: rowValue,
-      status: 'In-Transit',
-      requestedBy: req.user.name,
-      photoAttached: false,
-      note: note ? `${batchId} · ${note}` : `${batchId} · ${fromBranch} → ${toBranch}`,
     });
   }
 
   if (partBulkOps.length > 0) await Part.bulkWrite(partBulkOps);
-  const created = await Transfer.insertMany(transferDocs);
+
+  const isSingle = itemLines.length === 1;
+  const tr = await Transfer.create({
+    id: transferId,
+    batchId,
+    date: today,
+    fromBranch,
+    toBranch,
+    sku: isSingle ? itemLines[0].sku : `${itemLines[0].sku} (+${itemLines.length - 1} more)`,
+    partName: isSingle ? itemLines[0].partName : `${itemLines.length} Spare Parts Dispatch Challan`,
+    qtyDispatched: totalQty,
+    qtyReceived: null,
+    unitPrice: isSingle ? itemLines[0].unitPrice : 0,
+    totalTransferPrice: totalValue,
+    items: itemLines,
+    status: 'In-Transit',
+    requestedBy: req.user.name,
+    photoAttached: false,
+    note: note || `${batchId} · ${fromBranch} → ${toBranch}`,
+  });
 
   await logAudit(req.user, {
     branch: toBranch,
     module: 'Stock Transfer',
-    action: `Batch Dispatched ${batchId}: ${transferDocs.length} parts (${totalQty} total pcs) from ${fromBranch} → ${toBranch} (Value ${formatINR(totalValue)}).`,
+    action: `Dispatched ${tr.id} (${batchId}): ${itemLines.length} parts (${totalQty} total pcs) from ${fromBranch} → ${toBranch} (Value ${formatINR(totalValue)}). Locked in In-Transit.`,
     severity: 'info',
   });
 
-  return res.status(201).json({ batchId, transfers: created, count: created.length, totalQty });
-});
-
-// Verify arrival of a full multi-item Challan Batch at once
-router.post('/transfers/batch/:batchId/receive', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
-  const { batchId } = req.params;
-  const rows = await Transfer.find({ batchId, status: 'In-Transit' });
-  if (!rows.length) {
-    return res.status(404).json({ error: 'No pending In-Transit items found for this Challan.' });
-  }
-
-  const receivedMap = new Map();
-  if (Array.isArray(req.body?.items)) {
-    for (const r of req.body.items) {
-      if (r?.id) receivedMap.set(r.id, Math.max(0, Number(r.qtyReceived ?? 0)));
-    }
-  }
-
-  const skus = [...new Set(rows.map((r) => r.sku))];
-  const partsList = await Part.find({ sku: { $in: skus } }).lean();
-  const partMap = new Map(partsList.map((p) => [p.sku, p]));
-
-  const partBulkOps = [];
-  const trBulkOps = [];
-  const valueAddedByBranch = new Map();
-  let totalShort = 0;
-
-  for (const tr of rows) {
-    const qtyRec = receivedMap.has(tr.id) ? Math.min(tr.qtyDispatched, receivedMap.get(tr.id)) : tr.qtyDispatched;
-    const isShort = qtyRec < tr.qtyDispatched;
-    if (isShort) totalShort += 1;
-    const part = partMap.get(tr.sku);
-    const unitPrice = Number(tr.unitPrice || part?.minSellingPrice || 0);
-    const addedValue = qtyRec * unitPrice;
-
-    partBulkOps.push({
-      updateOne: {
-        filter: { sku: tr.sku },
-        update: {
-          $inc: {
-            [`stock.${tr.toBranch}`]: qtyRec,
-            [`inTransit.${tr.toBranch}`]: -tr.qtyDispatched,
-          },
-        },
-      },
-    });
-
-    if (addedValue > 0) {
-      valueAddedByBranch.set(tr.toBranch, (valueAddedByBranch.get(tr.toBranch) || 0) + addedValue);
-    }
-
-    trBulkOps.push({
-      updateOne: {
-        filter: { id: tr.id },
-        update: {
-          $set: {
-            qtyReceived: qtyRec,
-            unitPrice,
-            totalTransferPrice: addedValue,
-            photoAttached: true,
-            status: isShort ? 'Shortage Flagged' : 'Verified',
-            note: isShort
-              ? `Shortage of ${tr.qtyDispatched - qtyRec} pcs on ${batchId}! Owner alerted.`
-              : `Batch ${batchId} verified & added ${formatINR(addedValue)} to ${tr.toBranch}.`,
-          },
-        },
-      },
-    });
-  }
-
-  if (partBulkOps.length > 0) await Part.bulkWrite(partBulkOps);
-  if (trBulkOps.length > 0) await Transfer.bulkWrite(trBulkOps);
-
-  // Clamp any negative inTransit edge cases safely
-  await Part.updateMany(
-    { sku: { $in: skus }, [`inTransit.${rows[0].toBranch}`]: { $lt: 0 } },
-    { $set: { [`inTransit.${rows[0].toBranch}`]: 0 } }
-  );
-
-  for (const [brId, val] of valueAddedByBranch.entries()) {
-    await Branch.updateOne({ id: brId }, { $inc: { transferAddedTotal: val } });
-  }
-
-  await logAudit(req.user, {
-    branch: rows[0].toBranch,
-    module: 'Stock Transfer',
-    action: totalShort > 0
-      ? `SHORTAGE FLAGGED on Batch ${batchId}: Verified ${rows.length} items (${totalShort} items short)!`
-      : `Verified Full Challan ${batchId}: ${rows.length} parts received at ${rows[0].toBranch}.`,
-    severity: totalShort > 0 ? 'critical' : 'info',
-  });
-
-  return res.json({ batchId, verifiedCount: rows.length, shortageCount: totalShort });
+  return res.status(201).json({ batchId, transfer: tr, count: itemLines.length, totalQty });
 });
 
 router.post('/transfers/:id/receive', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const tr = await Transfer.findOne({ id: req.params.id });
   if (!tr) return res.status(404).json({ error: 'Transfer not found.' });
-  const qtyReceived = Number(req.body?.qtyReceived);
-  const isShort = qtyReceived < tr.qtyDispatched;
+  if (tr.status !== 'In-Transit') {
+    return res.status(400).json({ error: `Transfer ${tr.id} is already ${tr.status}.` });
+  }
 
-  const part = await Part.findOne({ sku: tr.sku });
-  const unitPrice = Number(tr.unitPrice || part?.minSellingPrice || 0);
-  const addedValue = qtyReceived * unitPrice;
+  const itemLines = getTransferItemLines(tr);
+  const perItemReceivedMap = new Map();
+  if (Array.isArray(req.body?.items)) {
+    for (const r of req.body.items) {
+      if (r?.sku) perItemReceivedMap.set(String(r.sku).trim(), Math.max(0, Number(r.qtyReceived ?? 0)));
+    }
+  }
 
-  if (part) {
-    part.stock[tr.toBranch] = (part.stock[tr.toBranch] || 0) + qtyReceived;
-    part.inTransit[tr.toBranch] = Math.max(0, (part.inTransit[tr.toBranch] || 0) - tr.qtyDispatched);
-    part.markModified('stock');
-    part.markModified('inTransit');
-    await part.save();
+  const skus = [...new Set(itemLines.map((r) => r.sku))];
+  const partsList = skus.length > 0 ? await Part.find({ sku: { $in: skus } }).lean() : [];
+  const partMap = new Map(partsList.map((p) => [p.sku, p]));
+
+  const partBulkOps = [];
+  const updatedItems = [];
+  let totalReceived = 0;
+  let totalAddedValue = 0;
+  let anyShort = false;
+
+  for (const line of itemLines) {
+    const qtyDisp = Number(line.qtyDispatched || 0);
+    let qtyRec;
+    if (perItemReceivedMap.has(line.sku)) {
+      qtyRec = Math.min(qtyDisp, perItemReceivedMap.get(line.sku));
+    } else if (itemLines.length === 1 && req.body?.qtyReceived !== undefined) {
+      qtyRec = Math.min(qtyDisp, Math.max(0, Number(req.body.qtyReceived)));
+    } else {
+      qtyRec = qtyDisp;
+    }
+
+    if (qtyRec < qtyDisp) anyShort = true;
+    const part = partMap.get(line.sku);
+    const unitPrice = Number(line.unitPrice || part?.minSellingPrice || 0);
+    const rowValue = qtyRec * unitPrice;
+    totalReceived += qtyRec;
+    totalAddedValue += rowValue;
+
+    if (part) {
+      partBulkOps.push({
+        updateOne: {
+          filter: { sku: line.sku },
+          update: {
+            $inc: {
+              [`stock.${tr.toBranch}`]: qtyRec,
+              [`inTransit.${tr.toBranch}`]: -qtyDisp,
+            },
+          },
+        },
+      });
+    }
+
+    updatedItems.push({
+      sku: line.sku,
+      hsnCode: line.hsnCode || part?.hsnCode || '',
+      partName: line.partName || part?.name || line.sku,
+      qtyDispatched: qtyDisp,
+      qtyReceived: qtyRec,
+      unitPrice,
+      totalTransferPrice: rowValue,
+    });
+  }
+
+  if (partBulkOps.length > 0) {
+    await Part.bulkWrite(partBulkOps);
+    await Part.updateMany(
+      { sku: { $in: skus }, [`inTransit.${tr.toBranch}`]: { $lt: 0 } },
+      { $set: { [`inTransit.${tr.toBranch}`]: 0 } }
+    );
   }
 
   // Add transferred parts value to destination branch ledger!
-  if (addedValue > 0) {
+  if (totalAddedValue > 0) {
     const destBranch = await Branch.findOne({ id: tr.toBranch });
     if (destBranch) {
-      destBranch.transferAddedTotal = Number(destBranch.transferAddedTotal || 0) + addedValue;
+      destBranch.transferAddedTotal = Number(destBranch.transferAddedTotal || 0) + totalAddedValue;
       await destBranch.save();
     }
   }
 
-  tr.qtyReceived = qtyReceived;
-  tr.unitPrice = unitPrice;
-  tr.totalTransferPrice = addedValue;
+  tr.qtyReceived = totalReceived;
+  tr.totalTransferPrice = totalAddedValue;
+  if (Array.isArray(tr.items) && tr.items.length > 0) {
+    tr.items = updatedItems;
+    tr.markModified('items');
+  } else if (updatedItems.length === 1) {
+    tr.unitPrice = updatedItems[0].unitPrice;
+  }
   tr.photoAttached = true;
-  tr.status = isShort ? 'Shortage Flagged' : 'Verified';
-  tr.note = isShort ? `Shortage of ${tr.qtyDispatched - qtyReceived} pcs! Owner alerted.` : `Verified & added ${formatINR(addedValue)} to ${tr.toBranch} parts ledger.`;
+  tr.status = anyShort ? 'Shortage Flagged' : 'Verified';
+  tr.note = anyShort
+    ? `Shortage of ${tr.qtyDispatched - totalReceived} pcs! Owner alerted.`
+    : `Verified ${updatedItems.length > 1 ? `${updatedItems.length} parts (${totalReceived} pcs)` : `${totalReceived} pcs`} & added ${formatINR(totalAddedValue)} to ${tr.toBranch} parts ledger.`;
   await tr.save();
 
   await logAudit(req.user, {
     branch: tr.toBranch,
     module: 'Stock Transfer',
-    action: isShort
-      ? `SHORTAGE FLAGGED on ${tr.id}: Received ${qtyReceived}/${tr.qtyDispatched} × ${tr.partName} (+${formatINR(addedValue)} added to ${tr.toBranch})!`
-      : `Verified ${tr.id}: ${qtyReceived} × ${tr.partName} received at ${tr.toBranch} (+${formatINR(addedValue)} added to transfer balance).`,
-    severity: isShort ? 'critical' : 'info',
+    action: anyShort
+      ? `SHORTAGE FLAGGED on ${tr.id}: Received ${totalReceived}/${tr.qtyDispatched} pcs across ${updatedItems.length} item(s) (+${formatINR(totalAddedValue)} added to ${tr.toBranch})!`
+      : `Verified ${tr.id}: ${totalReceived} pcs across ${updatedItems.length} item(s) received at ${tr.toBranch} (+${formatINR(totalAddedValue)} added to transfer balance).`,
+    severity: anyShort ? 'critical' : 'info',
   });
 
-  return res.json({ transfer: tr, isShort });
+  return res.json({ transfer: tr, isShort: anyShort });
 });
 
 // ================= MANUAL PAPER BILLS (Multi-Item + Discount + Auto Stock Update on Accountant Approval) =================

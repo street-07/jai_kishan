@@ -442,8 +442,17 @@ export function OwnerDashboard({ user, onLogout }) {
                       : 'Dispatched & locked In-Transit!'
                 );
               }}
-              onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'owner', body: { qtyReceived } }), 'Arrival count verified!')}
-              onReceiveBatchTransfers={(batchId) => handleAction(() => apiFetch(`/api/transfers/batch/${encodeURIComponent(batchId)}/receive`, { method: 'POST', portal: 'owner' }), `Challan ${batchId} verified & received!`)}
+              onReceiveTransfer={(id, payload) =>
+                handleAction(
+                  () =>
+                    apiFetch(`/api/transfers/${id}/receive`, {
+                      method: 'POST',
+                      portal: 'owner',
+                      body: typeof payload === 'object' ? payload : { qtyReceived: payload },
+                    }),
+                  'Arrival count verified!'
+                )
+              }
               onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'owner', body: form }), 'New spare part added to MongoDB!')}
               onReceiveCompanyTransit={(sku, body) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}/receive-transit`, { method: 'POST', portal: 'owner', body }), body?.addToStock === false ? 'Company In-Transit cleared!' : `Company stock received into ${body?.branch}!`)}
               onEditPart={(sku, form) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { method: 'PATCH', portal: 'owner', body: form }), `Spare part ${sku} updated!`)}

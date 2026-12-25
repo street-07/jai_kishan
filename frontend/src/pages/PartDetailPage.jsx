@@ -491,17 +491,24 @@ export function PartDetailPage({ portal, user }) {
                   {transfers.length === 0 ? (
                     <div className="py-8 text-center text-xs text-slate-500">No transfers recorded for this spare part.</div>
                   ) : (
-                    transfers.map((tr) => (
-                      <div key={tr.id} className="flex items-center justify-between px-5 py-3 text-xs">
-                        <div>
-                          <div className="font-mono font-bold text-slate-900">{tr.id} · {tr.fromBranch} → {tr.toBranch}</div>
-                          <div className="text-[11px] text-slate-500">{tr.date} · Qty: {tr.qtyDispatched}</div>
+                    transfers.map((tr) => {
+                      const itemRow = (tr.items || []).find((i) => i.sku === part.sku);
+                      const partQty = itemRow ? itemRow.qtyDispatched : tr.qtyDispatched;
+                      return (
+                        <div key={tr.id} className="flex items-center justify-between px-5 py-3 text-xs">
+                          <div>
+                            <div className="font-mono font-bold text-slate-900">
+                              {tr.id} · {tr.fromBranch} → {tr.toBranch}
+                              {(tr.items || []).length > 1 ? ` (${tr.items.length} parts)` : ''}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{tr.date} · Part Qty: {partQty}</div>
+                          </div>
+                          <Badge tone={tr.status === 'Verified' ? 'green' : tr.status === 'In-Transit' ? 'amber' : 'red'}>
+                            {tr.status}
+                          </Badge>
                         </div>
-                        <Badge tone={tr.status === 'Verified' ? 'green' : tr.status === 'In-Transit' ? 'amber' : 'red'}>
-                          {tr.status}
-                        </Badge>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </Card>
@@ -517,18 +524,22 @@ export function PartDetailPage({ portal, user }) {
                   {bills.length === 0 ? (
                     <div className="py-8 text-center text-xs text-slate-500">No office bills recorded for this spare part.</div>
                   ) : (
-                    bills.map((b) => (
-                      <div key={b.id} className="flex items-center justify-between px-5 py-3 text-xs">
-                        <div>
-                          <div className="font-bold text-slate-900">{b.customer} <span className="font-mono text-slate-400">({b.bookId} #{b.serialNo})</span></div>
-                          <div className="text-[11px] text-slate-500">{b.branch} · {b.date} · Qty × {b.qty}</div>
+                    bills.map((b) => {
+                      const itemRow = (b.items || []).find((i) => i.sku === part.sku);
+                      const partQty = itemRow ? itemRow.qty : b.qty;
+                      return (
+                        <div key={b.id} className="flex items-center justify-between px-5 py-3 text-xs">
+                          <div>
+                            <div className="font-bold text-slate-900">{b.customer} <span className="font-mono text-slate-400">({b.bookId} #{b.serialNo})</span></div>
+                            <div className="text-[11px] text-slate-500">{b.branch} · {b.date} · Part Qty × {partQty}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-extrabold text-slate-900">{formatINR(b.billedAmount)}</div>
+                            <Badge tone={b.approvalStatus === 'Approved' ? 'green' : 'amber'}>{b.approvalStatus || 'Pending'}</Badge>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <div className="font-extrabold text-slate-900">{formatINR(b.billedAmount)}</div>
-                          <Badge tone={b.approvalStatus === 'Approved' ? 'green' : 'amber'}>{b.approvalStatus || 'Pending'}</Badge>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </Card>

@@ -250,18 +250,16 @@ function describeMutation(method, path, body) {
     title = isDelete ? 'Confirm Delete Workshop / Scrap' : 'Confirm Save Workshop / Scrap Changes';
     if (body?.item) lines.push(`Scrap Item: ${body.item}`);
     if (body?.soldAmount) lines.push(`Earning Price: ₹${Number(body.soldAmount).toLocaleString('en-IN')}`);
-  } else if (path.startsWith('/api/transfers/batch') && path.endsWith('/receive')) {
-    title = 'Confirm Verify Full Challan Receipt';
-    lines.push('Is challan ke sabhi Pending In-Transit parts branch stock me add honge.');
-  } else if (path === '/api/transfers/batch') {
-    title = 'Confirm Multi-Part Dispatch';
-    if (Array.isArray(body?.items)) lines.push(`Parts Count: ${body.items.length} individual parts`);
-    if (body?.fromBranch && body?.toBranch) lines.push(`Route: ${body.fromBranch} → ${body.toBranch}`);
   } else if (path.startsWith('/api/transfers')) {
     title = isDelete ? 'Confirm Delete Stock Transfer' : path.includes('/receive') ? 'Confirm Verify Stock Arrival' : 'Confirm Dispatch Stock Transfer';
     if (body?.sku) lines.push(`Part SKU: ${body.sku} (Qty: ${body.qtyDispatched || body.qtyReceived || ''})`);
     if (body?.fromBranch && body?.toBranch) lines.push(`Route: ${body.fromBranch} → ${body.toBranch}`);
-    if (body?.qtyReceived !== undefined && !body?.sku) lines.push(`Received Quantity: ${body.qtyReceived}`);
+    if (Array.isArray(body?.items)) {
+      const totalRec = body.items.reduce((s, r) => s + Number(r.qtyReceived ?? 0), 0);
+      lines.push(`Verified ${body.items.length} Spare Parts (Total Received Qty: ${totalRec} pcs)`);
+    } else if (body?.qtyReceived !== undefined && !body?.sku) {
+      lines.push(`Received Quantity: ${body.qtyReceived}`);
+    }
   } else if (path.startsWith('/api/old-tractors')) {
     title = isDelete ? 'Confirm Delete Old Tractor Record' : method === 'PATCH' ? 'Confirm Update Old Tractor Status' : 'Confirm Old Tractor Purchase';
     if (body?.brand || body?.model) lines.push(`Tractor: ${body.brand || ''} ${body.model || ''}`.trim());

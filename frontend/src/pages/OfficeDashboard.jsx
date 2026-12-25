@@ -387,8 +387,17 @@ export function OfficeDashboard({ user, onLogout }) {
                     : 'Stock dispatched!'
               );
             }}
-            onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'office', body: { qtyReceived } }), 'Arrival verified!')}
-            onReceiveBatchTransfers={(batchId) => handleAction(() => apiFetch(`/api/transfers/batch/${encodeURIComponent(batchId)}/receive`, { method: 'POST', portal: 'office' }), `Challan ${batchId} verified & received!`)}
+            onReceiveTransfer={(id, payload) =>
+              handleAction(
+                () =>
+                  apiFetch(`/api/transfers/${id}/receive`, {
+                    method: 'POST',
+                    portal: 'office',
+                    body: typeof payload === 'object' ? payload : { qtyReceived: payload },
+                  }),
+                'Arrival verified!'
+              )
+            }
             onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'office', body: form }), 'New spare part added to MongoDB!')}
             onReceiveCompanyTransit={(sku, body) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}/receive-transit`, { method: 'POST', portal: 'office', body }), body?.addToStock === false ? 'Company In-Transit cleared!' : `Company stock received into ${body?.branch}!`)}
             onBulkImportParts={
