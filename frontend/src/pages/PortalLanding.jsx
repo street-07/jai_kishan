@@ -569,9 +569,14 @@ export function PortalLanding() {
               </div>
               <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                <div>
-                  <div className="font-bold text-white">Branch Offices (Branch 1 & Branch 2)</div>
-                  <div className="text-slate-400">Branch 1: Tehsil North Main Road | Branch 2: Highway Mandi Chowk</div>
+                <div className="space-y-0.5">
+                  <div className="font-bold text-white">Branch Offices (Branch 1 &amp; Branch 2)</div>
+                  <div className="text-slate-400">
+                    <strong className="text-slate-200">Branch 1:</strong> Block More, Dhenga, Barkagaon, Jharkhand
+                  </div>
+                  <div className="text-slate-400">
+                    <strong className="text-slate-200">Branch 2:</strong> Tapej, Chatra, Jharkhand
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-950/40 p-3.5">

@@ -1,10 +1,8 @@
 import { AuditLog, Branch, DailyCashSnapshot, Expense, ManualBill } from '../models/index.js';
-import { formatINR, nowTimestamp } from './fraudEngine.js';
+import { formatINR, getISTParts, nowTimestamp, todayISTDate } from './fraudEngine.js';
 
 function todayDateStr() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return todayISTDate();
 }
 
 // Live recalculation for a single branch whenever bills/expenses change
@@ -152,17 +150,14 @@ let lastEveningRunDate = '';
 export function startDailyCashScheduler() {
   setInterval(async () => {
     try {
-      const now = new Date();
-      const dateStr = todayDateStr();
-      const hour = now.getHours();
-      const min = now.getMinutes();
+      const { dateStr, hour24: hour, minuteNum: min } = getISTParts();
 
-      // 8:00 AM Morning Opening Update
+      // 8:00 AM IST Morning Opening Update
       if (hour === 8 && min === 0 && lastMorningRunDate !== dateStr) {
         lastMorningRunDate = dateStr;
         await runMorningOpeningUpdate();
       }
-      // 8:00 PM Night Closing Update
+      // 8:00 PM IST Night Closing Update
       if (hour === 20 && min === 0 && lastEveningRunDate !== dateStr) {
         lastEveningRunDate = dateStr;
         await runEveningClosingUpdate();

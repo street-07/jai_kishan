@@ -4,10 +4,34 @@ export function formatINR(amount) {
   return '₹' + Math.round(Number(amount || 0)).toLocaleString('en-IN');
 }
 
-export function nowTimestamp() {
-  const d = new Date();
+const IST_OFFSET_MS = 330 * 60 * 1000; // Asia/Kolkata (UTC+05:30)
+
+export function getISTParts(baseDate = new Date()) {
+  const ist = new Date(baseDate.getTime() + IST_OFFSET_MS);
   const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const year = ist.getUTCFullYear();
+  const month = pad(ist.getUTCMonth() + 1);
+  const day = pad(ist.getUTCDate());
+  const hour24 = ist.getUTCHours();
+  const minuteNum = ist.getUTCMinutes();
+  const minute = pad(minuteNum);
+  const ampm = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = pad(hour24 % 12 || 12);
+  return {
+    dateStr: `${year}-${month}-${day}`,
+    hour24,
+    minuteNum,
+    time12: `${hour12}:${minute} ${ampm}`,
+  };
+}
+
+export function todayISTDate(baseDate = new Date()) {
+  return getISTParts(baseDate).dateStr;
+}
+
+export function nowTimestamp(baseDate = new Date()) {
+  const { dateStr, time12 } = getISTParts(baseDate);
+  return `${dateStr} ${time12}`;
 }
 
 export function isInsuranceValid(code) {

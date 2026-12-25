@@ -8,9 +8,12 @@ export function formatINR(amount) {
 }
 
 export function nowTimestamp() {
-  const d = new Date();
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
   const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const h24 = ist.getUTCHours();
+  const h12 = pad(h24 % 12 || 12);
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  return `${ist.getUTCFullYear()}-${pad(ist.getUTCMonth() + 1)}-${pad(ist.getUTCDate())} ${h12}:${pad(ist.getUTCMinutes())} ${ampm}`;
 }
 
 // Computes SHA-256 hash of an uploaded file/image in browser for duplicate bill detection

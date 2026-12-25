@@ -33,6 +33,7 @@ import {
   formatINR,
   isInsuranceValid,
   nowTimestamp,
+  todayISTDate,
   validateBroker,
 } from '../utils/fraudEngine.js';
 
@@ -350,7 +351,7 @@ router.post('/inquiries/:id/follow-ups', requireRoles('owner', 'manager', 'accou
 
   const comment = String(req.body?.comment || '').trim();
   const salesman = String(req.body?.salesman || '').trim();
-  const date = String(req.body?.date || new Date().toISOString().slice(0, 10)).trim();
+  const date = String(req.body?.date || todayISTDate()).trim();
   if (!comment && !salesman) {
     return res.status(400).json({ error: 'Comment ya Salesman ka naam likhna zaroori hai.' });
   }
@@ -573,7 +574,7 @@ router.post('/sales', requireRoles('owner', 'manager', 'accountant'), async (req
 
   const sale = await Sale.create({
     id,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     branch,
     customer: form.customer,
     phone: form.phone || '9800000000',
@@ -1073,7 +1074,7 @@ router.post('/old-tractors', requireRoles('owner', 'manager'), async (req, res) 
 
   const doc = await OldTractorPurchase.create({
     id,
-    date: form.date || new Date().toISOString().slice(0, 10),
+    date: form.date || todayISTDate(),
     branch,
     sellerName: form.sellerName,
     sellerPhone: form.sellerPhone || '',
@@ -1730,7 +1731,7 @@ router.post('/transfers', requireRoles('owner', 'manager', 'storekeeper', 'parts
   const id = `IBT-${883 + count}-${Date.now().toString().slice(-2)}`;
   const tr = await Transfer.create({
     id,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     fromBranch,
     toBranch,
     sku,
@@ -1861,7 +1862,7 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
     bookId: form.bookId,
     serialNo: Number(form.serialNo),
     branch,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     customer: form.customer,
     customerPlace: form.customerPlace || '',
     vehicleNo: String(form.vehicleNo || '').toUpperCase(),
@@ -2063,7 +2064,7 @@ router.patch('/manual-bills/:id/pay', requireRoles('owner', 'accountant', 'manag
 
   const coll = {
     id: `DC-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     amount: addPaid,
     paymentMode: req.body?.paymentMode || 'UPI',
     collectedBy: req.user.name,
@@ -2233,7 +2234,7 @@ router.post('/expenses', requireRoles('owner', 'accountant', 'manager', 'storeke
   // Every expense added by anyone stays Pending until Accountant approves it!
   const exp = await Expense.create({
     id,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     branch,
     category: form.category,
     amount: Number(form.amount),
@@ -2378,7 +2379,7 @@ router.post('/job-cards/:id/surrender', async (req, res) => {
     const count = await ScrapItem.countDocuments();
     await ScrapItem.create({
       id: `SCR-${String(count + 1).padStart(2, '0')}`,
-      date: new Date().toISOString().slice(0, 10),
+      date: todayISTDate(),
       branch: jc.branch,
       item: `Old ${jc.partName} (from ${jc.id})`,
       mistryName: jc.mechanic || '',
@@ -2488,7 +2489,7 @@ router.post('/scrap', async (req, res) => {
 
   const item = await ScrapItem.create({
     id,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     branch,
     item: form.item,
     mistryName: form.mistryName || '',
@@ -2628,7 +2629,7 @@ router.post('/fuel', requireRoles('owner', 'accountant'), async (req, res) => {
 
   const entry = await FuelLog.create({
     id,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISTDate(),
     branch,
     vehicle: form.vehicle,
     driver: form.driver,
@@ -2804,7 +2805,7 @@ router.post('/staff-details', requireRoles('owner', 'manager'), async (req, res)
       branch: f.branch || 'HQ',
       phone: String(f.phone || '').trim(),
       email: String(f.email || '').trim().toLowerCase(),
-      joiningDate: f.joiningDate || new Date().toISOString().slice(0, 10),
+      joiningDate: f.joiningDate || todayISTDate(),
       baseSalary: Math.max(0, Number(f.baseSalary || 0)),
       commissionRateNote: String(f.commissionRateNote || '').trim(),
       targetYear: String(f.targetYear || new Date().getFullYear()),
@@ -2868,7 +2869,7 @@ router.post('/staff-details/:id/payout', requireRoles('owner', 'manager'), async
 
   const payout = {
     id: `SPAY-${Date.now().toString().slice(-6)}`,
-    date: f.date || new Date().toISOString().slice(0, 10),
+    date: f.date || todayISTDate(),
     type: ['Salary', 'Commission', 'Bonus', 'Advance'].includes(f.type) ? f.type : 'Salary',
     amount,
     mode: f.mode || 'Bank NEFT',

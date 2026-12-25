@@ -24,6 +24,7 @@ export function PartDetailPage({ portal, user }) {
   const swipeHandlers = useSwipeBack();
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
@@ -52,6 +53,7 @@ export function PartDetailPage({ portal, user }) {
       return;
     }
     try {
+      setLoadError('');
       const res = await apiFetch(`/api/parts/${encodeURIComponent(sku)}`, { portal });
       setPayload(res);
       const p = res.part;
@@ -89,6 +91,7 @@ export function PartDetailPage({ portal, user }) {
         navigate(isOwnerPortal ? '/owner/login' : '/office/login', { replace: true });
         return;
       }
+      setLoadError(err?.message || 'Failed to load spare part details.');
       notify(err.message, 'error');
     } finally {
       setLoading(false);
@@ -178,7 +181,19 @@ export function PartDetailPage({ portal, user }) {
         ) : loading ? (
           <div className="py-20 text-center text-sm font-semibold text-slate-500">Loading spare part details from MongoDB...</div>
         ) : !part ? (
-          <div className="py-20 text-center text-sm font-semibold text-rose-600">Spare part not found.</div>
+          <div className="py-20 text-center space-y-3">
+            <div className="text-sm font-semibold text-rose-600">{loadError || 'Spare part not found.'}</div>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                load();
+              }}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <>
             {/* Part Summary Hero */}
