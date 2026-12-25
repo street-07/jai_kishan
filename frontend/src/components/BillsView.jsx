@@ -860,7 +860,7 @@ export function BillsView({
                               )}
                             </div>
                           )}
-                          {canEditBills && !isPartsManager && dueAmt > 0 && b.paymentMode !== 'Free/Goodwill' && (
+                          {canEditBills && dueAmt > 0 && b.paymentMode !== 'Free/Goodwill' && (
                             <button
                               onClick={() => { setPayTarget(b); setPayInput(dueAmt); }}
                               className="rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-800"

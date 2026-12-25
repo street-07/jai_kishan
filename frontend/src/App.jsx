@@ -23,6 +23,49 @@ function RouteLoader() {
   );
 }
 
+class PortalErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center shadow-2xl space-y-4">
+            <h2 className="text-lg font-extrabold text-rose-300">Page Load Interrupted</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {this.state.error?.message || 'Unable to load this portal view. Please reload the page.'}
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 transition"
+              >
+                Reload Page
+              </button>
+              <a
+                href="/"
+                onClick={() => this.setState({ error: null })}
+                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 transition"
+              >
+                Home
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [ownerUser, setOwnerUser] = useState(null);
   const [officeUser, setOfficeUser] = useState(null);
@@ -115,8 +158,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <ConfirmDialogHost />
-      <Suspense fallback={<RouteLoader />}>
-        <Routes>
+      <PortalErrorBoundary>
+        <Suspense fallback={<RouteLoader />}>
+          <Routes>
         <Route path="/" element={<PortalLanding />} />
         <Route path="/login" element={<LoginPortalSelect />} />
 
@@ -174,7 +218,8 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Suspense>
+        </Suspense>
+      </PortalErrorBoundary>
     </BrowserRouter>
   );
 }

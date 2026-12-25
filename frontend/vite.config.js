@@ -18,6 +18,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    watch: {
+      awaitWriteFinish: {
+        stabilityThreshold: 80,
+        pollInterval: 20,
+      },
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:5000',
