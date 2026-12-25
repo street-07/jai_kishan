@@ -370,8 +370,25 @@ export function OfficeDashboard({ user, onLogout }) {
             role={user.role}
             parts={data.parts}
             transfers={data.transfers}
-            onDispatchTransfer={(form) => handleAction(() => apiFetch('/api/transfers', { method: 'POST', portal: 'office', body: form }), 'Stock dispatched!')}
+            onDispatchTransfer={(form) => {
+              const isBatch = Array.isArray(form?.items);
+              const skipConfirm = Boolean(form?._alreadyConfirmed);
+              return handleAction(
+                () =>
+                  apiFetch(isBatch ? '/api/transfers/batch' : '/api/transfers', {
+                    method: 'POST',
+                    portal: 'office',
+                    body: form,
+                    skipConfirm,
+                  }),
+                (res) =>
+                  isBatch
+                    ? `Dispatched ${res?.count || form.items.length} parts (${res?.totalQty || ''} pcs) under Challan ${res?.batchId || ''}!`
+                    : 'Stock dispatched!'
+              );
+            }}
             onReceiveTransfer={(id, qtyReceived) => handleAction(() => apiFetch(`/api/transfers/${id}/receive`, { method: 'POST', portal: 'office', body: { qtyReceived } }), 'Arrival verified!')}
+            onReceiveBatchTransfers={(batchId) => handleAction(() => apiFetch(`/api/transfers/batch/${encodeURIComponent(batchId)}/receive`, { method: 'POST', portal: 'office' }), `Challan ${batchId} verified & received!`)}
             onAddPart={(form) => handleAction(() => apiFetch('/api/parts', { method: 'POST', portal: 'office', body: form }), 'New spare part added to MongoDB!')}
             onReceiveCompanyTransit={(sku, body) => handleAction(() => apiFetch(`/api/parts/${encodeURIComponent(sku)}/receive-transit`, { method: 'POST', portal: 'office', body }), body?.addToStock === false ? 'Company In-Transit cleared!' : `Company stock received into ${body?.branch}!`)}
             onBulkImportParts={
@@ -402,7 +419,18 @@ export function OfficeDashboard({ user, onLogout }) {
             manualBills={data.manualBills}
             parts={data.parts}
             offlineMode={offlineMode}
-            onAddManualBill={(form) => handleAction(() => apiFetch('/api/manual-bills', { method: 'POST', portal: 'office', body: { ...form, offlineMode } }), offlineMode ? 'Saved to Offline Queue!' : 'Bill saved (stock deducts on Accountant approval)!')}
+            onAddManualBill={(form) =>
+              handleAction(
+                () =>
+                  apiFetch('/api/manual-bills', {
+                    method: 'POST',
+                    portal: 'office',
+                    body: { ...form, offlineMode },
+                    skipConfirm: Boolean(form?._alreadyConfirmed),
+                  }),
+                offlineMode ? 'Saved to Offline Queue!' : 'Bill saved (stock deducts on Accountant approval)!'
+              )
+            }
             onEditBill={(id, form) => handleAction(() => apiFetch(`/api/manual-bills/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Bill updated & logged in Audit Log!')}
             onSyncOffline={() => handleAction(() => apiFetch('/api/manual-bills/sync', { method: 'POST', portal: 'office' }), 'Synced offline bills!')}
             onPayBillDue={(id, amount, paymentMode) => handleAction(() => apiFetch(`/api/manual-bills/${id}/pay`, { method: 'PATCH', portal: 'office', body: { amount, paymentMode } }), 'Due collection submitted for Accountant approval!')}

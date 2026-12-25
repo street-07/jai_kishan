@@ -33,6 +33,7 @@ export function PartsView({
   transfers,
   onDispatchTransfer,
   onReceiveTransfer,
+  onReceiveBatchTransfers,
   onAddPart,
   onBulkImportParts,
   onReceiveCompanyTransit,
@@ -42,6 +43,10 @@ export function PartsView({
   onOpenPart,
 }) {
   const [showTransfer, setShowTransfer] = useState(false);
+  const [showTransferConfirm, setShowTransferConfirm] = useState(false);
+  const [dispatchSubmitting, setDispatchSubmitting] = useState(false);
+  const [dispatchItems, setDispatchItems] = useState([]); // [{ sku, qty }]
+  const [dispatchError, setDispatchError] = useState('');
   const [showAddPart, setShowAddPart] = useState(false);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [bulkMode, setBulkMode] = useState('upsert');
@@ -70,8 +75,8 @@ export function PartsView({
   const [tForm, setTForm] = useState({
     fromBranch: 'HQ',
     toBranch: 'B1',
-    sku: 'PRT-101',
-    qty: 2,
+    sku: parts[0]?.sku || '',
+    qty: 1,
     note: 'Branch requirement',
   });
   const [partForm, setPartForm] = useState({
@@ -168,15 +173,156 @@ export function PartsView({
     return parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q));
   }, [parts, dispatchPartSearch]);
 
-  const selectedDispatchPart = parts.find((p) => p.sku === tForm.sku);
-  const availableFromStock = selectedDispatchPart?.stock?.[tForm.fromBranch] ?? 0;
+  const effectiveDispatchSku = useMemo(() => {
+    if (dispatchFilteredParts.some((p) => p.sku === tForm.sku)) return tForm.sku;
+    return dispatchFilteredParts[0]?.sku || parts[0]?.sku || '';
+  }, [dispatchFilteredParts, parts, tForm.sku]);
 
-  const handleCreateTransfer = async (e) => {
+  const selectedDispatchPart = parts.find((p) => p.sku === effectiveDispatchSku);
+  const availableFromStock = Number(selectedDispatchPart?.stock?.[tForm.fromBranch] ?? 0);
+
+  const partLookup = useMemo(() => new Map(parts.map((p) => [p.sku, p])), [parts]);
+
+  const openDispatchModal = () => {
+    const firstWithStock = parts.find((p) => Number(p.stock?.[tForm.fromBranch] ?? 0) > 0) || parts[0];
+    setTForm((prev) => ({
+      ...prev,
+      sku: firstWithStock?.sku || '',
+      qty: 1,
+    }));
+    setDispatchPartSearch('');
+    setDispatchItems([]);
+    setDispatchError('');
+    setShowTransferConfirm(false);
+    setShowTransfer(true);
+  };
+
+  const handleAddDispatchItem = () => {
+    setDispatchError('');
+    const part = selectedDispatchPart;
+    if (!part) {
+      setDispatchError('Pehle ek valid spare part select karein.');
+      return;
+    }
+    const q = Math.floor(Number(tForm.qty || 0));
+    const avail = Number(part.stock?.[tForm.fromBranch] ?? 0);
+    if (q <= 0) {
+      setDispatchError('Quantity kam se kam 1 honi chahiye.');
+      return;
+    }
+    const existing = dispatchItems.find((x) => x.sku === part.sku);
+    const nextQty = (existing?.qty || 0) + q;
+    if (nextQty > avail) {
+      setDispatchError(`[${part.sku}] ${part.name} me ${tForm.fromBranch} stock sirf ${avail} pcs hai (Total requested: ${nextQty}).`);
+      return;
+    }
+    setDispatchItems((prev) => {
+      if (existing) {
+        return prev.map((x) => (x.sku === part.sku ? { ...x, qty: nextQty } : x));
+      }
+      return [...prev, { sku: part.sku, qty: q }];
+    });
+    setTForm((prev) => ({ ...prev, qty: 1 }));
+  };
+
+  const handleUpdateDispatchRowQty = (sku, newQty) => {
+    setDispatchError('');
+    const q = Math.max(0, Math.floor(Number(newQty || 0)));
+    setDispatchItems((prev) => prev.map((x) => (x.sku === sku ? { ...x, qty: q } : x)));
+  };
+
+  const handleRemoveDispatchItem = (sku) => {
+    setDispatchError('');
+    setDispatchItems((prev) => prev.filter((x) => x.sku !== sku));
+  };
+
+  const getValidatedDispatchList = () => {
+    if (dispatchItems.length > 0) return dispatchItems;
+    if (selectedDispatchPart && Number(tForm.qty) > 0) {
+      return [{ sku: selectedDispatchPart.sku, qty: Math.floor(Number(tForm.qty)) }];
+    }
+    return [];
+  };
+
+  const dispatchReviewItems = useMemo(() => {
+    return dispatchItems.map((row) => {
+      const part = partLookup.get(row.sku);
+      const avail = Number(part?.stock?.[tForm.fromBranch] ?? 0);
+      return {
+        sku: row.sku,
+        name: part?.name || row.sku,
+        hsnCode: part?.hsnCode || '',
+        avail,
+        qty: Number(row.qty || 0),
+        remaining: avail - Number(row.qty || 0),
+      };
+    });
+  }, [dispatchItems, partLookup, tForm.fromBranch]);
+
+  const dispatchTotalQty = dispatchReviewItems.reduce((s, x) => s + x.qty, 0);
+  const hasInvalidDispatchRow = dispatchReviewItems.some((x) => x.qty <= 0 || x.qty > x.avail);
+
+  const pendingBatches = useMemo(() => {
+    const groups = new Map();
+    for (const tr of transfers) {
+      if (tr.status !== 'In-Transit' || !tr.batchId) continue;
+      if (!groups.has(tr.batchId)) {
+        groups.set(tr.batchId, { batchId: tr.batchId, fromBranch: tr.fromBranch, toBranch: tr.toBranch, count: 0, totalQty: 0, date: tr.date });
+      }
+      const g = groups.get(tr.batchId);
+      g.count += 1;
+      g.totalQty += Number(tr.qtyDispatched || 0);
+    }
+    return Array.from(groups.values());
+  }, [transfers]);
+
+  const handleOpenTransferConfirm = (e) => {
     e.preventDefault();
-    const ok = await onDispatchTransfer(tForm);
-    if (ok !== false) {
-      setShowTransfer(false);
-      setDispatchPartSearch('');
+    setDispatchError('');
+    if (tForm.fromBranch === tForm.toBranch) {
+      setDispatchError('From Branch aur To Branch alag-alag hone chahiye.');
+      return;
+    }
+    const itemsToSend = getValidatedDispatchList();
+    if (itemsToSend.length === 0) {
+      setDispatchError('Kam se kam ek spare part select karke Dispatch List me add karein.');
+      return;
+    }
+    // Validate stock of every row before opening stock-match confirmation popup
+    for (const row of itemsToSend) {
+      const part = partLookup.get(row.sku);
+      const avail = Number(part?.stock?.[tForm.fromBranch] ?? 0);
+      if (row.qty <= 0 || row.qty > avail) {
+        setDispatchError(`[${row.sku}] ${part?.name || ''} ki quantity valid nahi hai (${tForm.fromBranch} Stock: ${avail}, Entered: ${row.qty}).`);
+        return;
+      }
+    }
+    if (dispatchItems.length === 0) {
+      setDispatchItems(itemsToSend);
+    }
+    setShowTransferConfirm(true);
+  };
+
+  const handleConfirmFinalDispatch = async () => {
+    if (dispatchSubmitting) return;
+    setDispatchSubmitting(true);
+    try {
+      const ok = await onDispatchTransfer({
+        fromBranch: tForm.fromBranch,
+        toBranch: tForm.toBranch,
+        note: tForm.note,
+        items: dispatchItems,
+        _alreadyConfirmed: true,
+      });
+      if (ok !== false) {
+        setShowTransferConfirm(false);
+        setShowTransfer(false);
+        setDispatchPartSearch('');
+        setDispatchItems([]);
+        setDispatchError('');
+      }
+    } finally {
+      setDispatchSubmitting(false);
     }
   };
 
@@ -399,7 +545,7 @@ export function PartsView({
             )}
             {(role === 'owner' || role === 'manager' || role === 'storekeeper' || role === 'parts_manager') && (
               <button
-                onClick={() => setShowTransfer(true)}
+                onClick={openDispatchModal}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
               >
                 <ArrowRightLeft className="h-4 w-4" /> Dispatch Stock
@@ -672,6 +818,25 @@ export function PartsView({
             </div>
           </div>
           <div className="divide-y divide-slate-100">
+            {pendingBatches.length > 0 && onReceiveBatchTransfers && (
+              <div className="bg-emerald-50/70 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-emerald-950">
+                  Multi-Part Dispatch Challans Pending Verification:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {pendingBatches.map((b) => (
+                    <button
+                      key={b.batchId}
+                      type="button"
+                      onClick={() => onReceiveBatchTransfers(b.batchId)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 shadow-xs"
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" /> Verify Full Challan {b.batchId} ({b.fromBranch} → {b.toBranch} · {b.count} parts / {b.totalQty} pcs)
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {transfersPage.paginatedItems.length === 0 ? (
               <div className="px-5 py-10 text-center text-xs text-slate-500">No transfers found for selected filter.</div>
             ) : (
@@ -680,6 +845,7 @@ export function PartsView({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-bold text-slate-900">{tr.id}</span>
+                      {tr.batchId && <Badge tone="slate">Challan: {tr.batchId}</Badge>}
                       <Badge tone="blue">From: {tr.fromBranch} → To: {tr.toBranch}</Badge>
                       {tr.status === 'In-Transit' && <Badge tone="amber">In-Transit</Badge>}
                       {tr.status === 'Verified' && <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Verified</Badge>}
@@ -795,15 +961,16 @@ export function PartsView({
         </form>
       </Modal>
 
-      {/* Dispatch Modal with FROM, TO & Searchable Spare Part Picker */}
+      {/* Wide Multi-Part Dispatch Modal (Supports 50+ individual parts in a single dispatch challan) */}
       <Modal
         open={showTransfer}
         onClose={() => setShowTransfer(false)}
-        title="Dispatch Spare Parts (From → To)"
-        subtitle="Select From Office, To Office, and search spare part by Parts Number, HSN or Name."
+        size="max-w-5xl"
+        title="Dispatch Spare Parts (From → To) — Multi-Item Challan"
+        subtitle="Ek hi dispatch bill me 50+ individual spare parts add karein. Submit par stock match karne ke liye confirmation popup khulega."
       >
-        <form onSubmit={handleCreateTransfer} className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form onSubmit={handleOpenTransferConfirm} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block text-xs font-medium text-slate-700">
               From Branch (Sender) *
               <select
@@ -811,6 +978,7 @@ export function PartsView({
                 onChange={(e) => {
                   const newFrom = e.target.value;
                   const newTo = tForm.toBranch === newFrom ? (newFrom === 'HQ' ? 'B1' : 'HQ') : tForm.toBranch;
+                  setDispatchError('');
                   setTForm({ ...tForm, fromBranch: newFrom, toBranch: newTo });
                 }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
@@ -824,7 +992,10 @@ export function PartsView({
               To Branch (Receiver) *
               <select
                 value={tForm.toBranch}
-                onChange={(e) => setTForm({ ...tForm, toBranch: e.target.value })}
+                onChange={(e) => {
+                  setDispatchError('');
+                  setTForm({ ...tForm, toBranch: e.target.value });
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
               >
                 <option value="HQ" disabled={tForm.fromBranch === 'HQ'}>Main HQ (Hazaribagh)</option>
@@ -832,61 +1003,281 @@ export function PartsView({
                 <option value="B2" disabled={tForm.fromBranch === 'B2'}>Branch 2 (Chatra)</option>
               </select>
             </label>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-              <span>Search & Select Spare Part *</span>
-              <span className="text-emerald-700">{tForm.fromBranch} Stock: {availableFromStock} pcs</span>
-            </div>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <label className="block text-xs font-medium text-slate-700">
+              Note / Challan Ref
               <input
-                value={dispatchPartSearch}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDispatchPartSearch(val);
-                  const matches = parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(val.toLowerCase().trim()));
-                  if (matches.length > 0 && !matches.some((m) => m.sku === tForm.sku)) {
-                    setTForm((prev) => ({ ...prev, sku: matches[0].sku }));
-                  }
-                }}
-                placeholder="Type part name or SKU to filter..."
-                className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs outline-none focus:border-emerald-600"
+                value={tForm.note}
+                onChange={(e) => setTForm({ ...tForm, note: e.target.value })}
+                placeholder="Branch requirement / Vehicle / Job ref"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
               />
-            </div>
-            <select
-              value={tForm.sku}
-              onChange={(e) => setTForm({ ...tForm, sku: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
-            >
-              {dispatchFilteredParts.length === 0 ? (
-                <option value="">No matching parts</option>
-              ) : (
-                dispatchFilteredParts.map((p) => (
-                  <option key={p.sku} value={p.sku}>
-                    [{p.sku}] {p.name} — {tForm.fromBranch}: {p.stock?.[tForm.fromBranch] ?? 0} pcs
-                  </option>
-                ))
-              )}
-            </select>
+            </label>
           </div>
 
-          <label className="block text-xs font-medium text-slate-700">
-            Quantity to Dispatch (Max {availableFromStock})
-            <input type="number" min="1" max={Math.max(1, availableFromStock)} value={tForm.qty} onChange={(e) => setTForm({ ...tForm, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" />
-          </label>
-          <label className="block text-xs font-medium text-slate-700">
-            Note / Job Card Ref
-            <input value={tForm.note} onChange={(e) => setTForm({ ...tForm, note: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </label>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setShowTransfer(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" disabled={availableFromStock < 1} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
-              Dispatch ({tForm.fromBranch} → {tForm.toBranch})
-            </button>
+          {/* Add Part Row */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
+              <span>Search & Add Spare Part to Dispatch List ({dispatchItems.length} added)</span>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-emerald-700 border border-emerald-200">
+                Selected {tForm.fromBranch} Stock: {availableFromStock} pcs
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 items-end">
+              <div className="md:col-span-4 relative">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={dispatchPartSearch}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDispatchPartSearch(val);
+                    const matches = parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(val.toLowerCase().trim()));
+                    if (matches.length > 0 && !matches.some((m) => m.sku === tForm.sku)) {
+                      setTForm((prev) => ({ ...prev, sku: matches[0].sku }));
+                    }
+                  }}
+                  placeholder="Filter by Parts No, HSN or Name..."
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-2 text-xs outline-none focus:border-emerald-600"
+                />
+              </div>
+              <div className="md:col-span-5">
+                <select
+                  value={effectiveDispatchSku}
+                  onChange={(e) => setTForm({ ...tForm, sku: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+                >
+                  {dispatchFilteredParts.length === 0 ? (
+                    <option value="">No matching parts</option>
+                  ) : (
+                    dispatchFilteredParts.slice(0, 350).map((p) => (
+                      <option key={p.sku} value={p.sku}>
+                        [{p.sku}{p.hsnCode ? ` · ${p.hsnCode}` : ''}] {p.name} — {tForm.fromBranch}: {p.stock?.[tForm.fromBranch] ?? 0} pcs
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div className="md:col-span-1">
+                <input
+                  type="number"
+                  min="1"
+                  max={Math.max(1, availableFromStock)}
+                  value={tForm.qty}
+                  onChange={(e) => setTForm({ ...tForm, qty: Number(e.target.value) })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddDispatchItem();
+                    }
+                  }}
+                  title="Dispatch Quantity"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-center"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleAddDispatchItem}
+                  disabled={!selectedDispatchPart || availableFromStock < 1}
+                  className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Part
+                </button>
+              </div>
+            </div>
+            {dispatchFilteredParts.length > 350 && (
+              <div className="text-[11px] text-slate-500">
+                Showing first 350 of {dispatchFilteredParts.length} matches — search box me Parts No / Name likh kar filter karein.
+              </div>
+            )}
+          </div>
+
+          {dispatchError && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800">
+              {dispatchError}
+            </div>
+          )}
+
+          {/* Added Parts Table (Designed cleanly for 50+ items) */}
+          <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+              <div className="text-xs font-bold text-slate-800">
+                Dispatch Bill Items List ({dispatchReviewItems.length} parts · {dispatchTotalQty} total pcs)
+              </div>
+              {dispatchItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { setDispatchItems([]); setDispatchError(''); }}
+                  className="text-[11px] font-bold text-rose-600 hover:underline"
+                >
+                  Clear All Items
+                </button>
+              )}
+            </div>
+            <div className="max-h-[40vh] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 w-10">#</th>
+                    <th className="px-3 py-2">Parts Number / Description</th>
+                    <th className="px-3 py-2 text-center">{tForm.fromBranch} Stock</th>
+                    <th className="px-3 py-2 text-center w-28">Dispatch Qty</th>
+                    <th className="px-3 py-2 text-center">Balance After</th>
+                    <th className="px-3 py-2 text-right w-14">Remove</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {dispatchReviewItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                        Upar search box se parts select karke <strong>+ Add Part</strong> dabayein (50+ parts ek hi challan me add kar sakte hain).
+                      </td>
+                    </tr>
+                  ) : (
+                    dispatchReviewItems.map((row, idx) => {
+                      const isRowBad = row.qty <= 0 || row.qty > row.avail;
+                      return (
+                        <tr key={row.sku} className={isRowBad ? 'bg-rose-50/70' : 'hover:bg-slate-50'}>
+                          <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                          <td className="px-3 py-2">
+                            <div className="font-mono text-[11px] font-bold text-slate-800">
+                              {row.sku}
+                              {row.hsnCode ? <span className="ml-1.5 text-slate-400">HSN: {row.hsnCode}</span> : null}
+                            </div>
+                            <div className="text-xs font-medium text-slate-700">{row.name}</div>
+                          </td>
+                          <td className="px-3 py-2 text-center font-bold text-slate-700">{row.avail} pcs</td>
+                          <td className="px-3 py-2 text-center">
+                            <input
+                              type="number"
+                              min="1"
+                              max={Math.max(1, row.avail)}
+                              value={row.qty}
+                              onChange={(e) => handleUpdateDispatchRowQty(row.sku, e.target.value)}
+                              className={`w-20 rounded-lg border px-2 py-1 text-center text-xs font-bold ${
+                                isRowBad ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-slate-300'
+                              }`}
+                            />
+                          </td>
+                          <td className={`px-3 py-2 text-center font-bold ${row.remaining < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                            {row.remaining} pcs
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDispatchItem(row.sku)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              title="Remove from Dispatch List"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="text-xs text-slate-600">
+              Route: <strong className="text-slate-900">{BRANCH_NAMES[tForm.fromBranch]}</strong> → <strong className="text-emerald-700">{BRANCH_NAMES[tForm.toBranch]}</strong>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setShowTransfer(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={hasInvalidDispatchRow || (dispatchItems.length === 0 && availableFromStock < 1)}
+                className="rounded-lg bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-40"
+              >
+                Match Stock &amp; Dispatch ({dispatchReviewItems.length > 0 ? `${dispatchReviewItems.length} Parts · ${dispatchTotalQty} Pcs` : `${tForm.fromBranch} → ${tForm.toBranch}`})
+              </button>
+            </div>
           </div>
         </form>
+      </Modal>
+
+      {/* Stock Match Confirmation Popup before Final Dispatch */}
+      <Modal
+        open={showTransferConfirm}
+        onClose={() => !dispatchSubmitting && setShowTransferConfirm(false)}
+        size="max-w-4xl"
+        title="Confirm Dispatch & Match Stock"
+        subtitle="Final bhejne se pehle sabhi spare parts, current stock aur dispatch quantity match kar lein."
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">From (Sender)</div>
+              <div className="font-extrabold text-slate-900">{BRANCH_NAMES[tForm.fromBranch]}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">To (Receiver)</div>
+              <div className="font-extrabold text-emerald-800">{BRANCH_NAMES[tForm.toBranch]}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Total Parts &amp; Qty</div>
+              <div className="font-extrabold text-slate-900">{dispatchReviewItems.length} Parts · {dispatchTotalQty} Pcs</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Ref / Note</div>
+              <div className="font-semibold text-slate-800 truncate">{tForm.note || '—'}</div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <div className="max-h-[48vh] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2">Parts Number / Description</th>
+                    <th className="px-3 py-2 text-center">Current {tForm.fromBranch} Stock</th>
+                    <th className="px-3 py-2 text-center">Dispatch Qty</th>
+                    <th className="px-3 py-2 text-center">Balance After Dispatch</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {dispatchReviewItems.map((row, idx) => (
+                    <tr key={row.sku} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                      <td className="px-3 py-2">
+                        <div className="font-mono text-[11px] font-bold text-slate-900">{row.sku}</div>
+                        <div className="text-xs text-slate-700">{row.name}</div>
+                      </td>
+                      <td className="px-3 py-2 text-center font-semibold text-slate-700">{row.avail} pcs</td>
+                      <td className="px-3 py-2 text-center font-extrabold text-sky-700">{row.qty} pcs</td>
+                      <td className="px-3 py-2 text-center font-bold text-emerald-700">{row.remaining} pcs</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={dispatchSubmitting}
+              onClick={() => setShowTransferConfirm(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              Cancel / Edit List
+            </button>
+            <button
+              type="button"
+              disabled={dispatchSubmitting}
+              onClick={handleConfirmFinalDispatch}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-emerald-800 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {dispatchSubmitting ? 'Dispatching...' : `OK — Confirm & Dispatch (${dispatchReviewItems.length} Parts)`}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       {/* Verify Receipt Modal (Clearly displays From -> To) */}

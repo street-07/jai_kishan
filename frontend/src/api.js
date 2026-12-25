@@ -140,7 +140,10 @@ function describeMutation(method, path, body) {
   } else if (path.startsWith('/api/manual-bills')) {
     title = isDelete ? 'Confirm Delete Office Bill' : method === 'PATCH' ? 'Confirm Edit Office Bill' : 'Confirm Save Office Bill';
     if (body?.customer) lines.push(`Customer: ${body.customer}`);
-    if (body?.billedAmount !== undefined) lines.push(`Billed Amount: ₹${Number(body.billedAmount).toLocaleString('en-IN')}`);
+    if (Array.isArray(body?.items) && body.items.length > 0) lines.push(`Items: ${body.items.length} parts`);
+    if (body?.totalAmount !== undefined) lines.push(`Total Amount: ₹${Number(body.totalAmount).toLocaleString('en-IN')}`);
+    if (body?.discountAmount > 0) lines.push(`Discount: -₹${Number(body.discountAmount).toLocaleString('en-IN')}`);
+    if (body?.billedAmount !== undefined) lines.push(`Discounted / Final Bill: ₹${Number(body.billedAmount).toLocaleString('en-IN')}`);
     if (body?.paidAmount !== undefined) lines.push(`Paid Amount: ₹${Number(body.paidAmount).toLocaleString('en-IN')}`);
   } else if (path.startsWith('/api/expenses') && path.endsWith('/approve')) {
     title = 'Confirm Expense Approval';
@@ -247,6 +250,13 @@ function describeMutation(method, path, body) {
     title = isDelete ? 'Confirm Delete Workshop / Scrap' : 'Confirm Save Workshop / Scrap Changes';
     if (body?.item) lines.push(`Scrap Item: ${body.item}`);
     if (body?.soldAmount) lines.push(`Earning Price: ₹${Number(body.soldAmount).toLocaleString('en-IN')}`);
+  } else if (path.startsWith('/api/transfers/batch') && path.endsWith('/receive')) {
+    title = 'Confirm Verify Full Challan Receipt';
+    lines.push('Is challan ke sabhi Pending In-Transit parts branch stock me add honge.');
+  } else if (path === '/api/transfers/batch') {
+    title = 'Confirm Multi-Part Dispatch';
+    if (Array.isArray(body?.items)) lines.push(`Parts Count: ${body.items.length} individual parts`);
+    if (body?.fromBranch && body?.toBranch) lines.push(`Route: ${body.fromBranch} → ${body.toBranch}`);
   } else if (path.startsWith('/api/transfers')) {
     title = isDelete ? 'Confirm Delete Stock Transfer' : path.includes('/receive') ? 'Confirm Verify Stock Arrival' : 'Confirm Dispatch Stock Transfer';
     if (body?.sku) lines.push(`Part SKU: ${body.sku} (Qty: ${body.qtyDispatched || body.qtyReceived || ''})`);

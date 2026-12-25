@@ -1756,6 +1756,199 @@ router.post('/transfers', requireRoles('owner', 'manager', 'storekeeper', 'parts
   return res.status(201).json({ transfer: tr });
 });
 
+// Multi-item Challan Dispatch (50+ parts in a single dispatch bill)
+router.post('/transfers/batch', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
+  const { fromBranch = 'HQ', toBranch = 'B1', items = [], note = '' } = req.body || {};
+  if (!fromBranch || !toBranch || fromBranch === toBranch) {
+    return res.status(400).json({ error: 'From Branch and To Branch must be different.' });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Kam se kam ek spare part select karke list me add karein.' });
+  }
+
+  // Merge duplicate SKUs safely
+  const qtyBySku = new Map();
+  for (const row of items) {
+    const sku = String(row?.sku || '').trim();
+    const q = Math.floor(Number(row?.qty || 0));
+    if (!sku || q <= 0) {
+      return res.status(400).json({ error: 'Har spare part ki quantity 1 ya usse zyada honi chahiye.' });
+    }
+    qtyBySku.set(sku, (qtyBySku.get(sku) || 0) + q);
+  }
+
+  const skus = Array.from(qtyBySku.keys());
+  const partsList = await Part.find({ sku: { $in: skus } }).lean();
+  const partMap = new Map(partsList.map((p) => [p.sku, p]));
+
+  for (const [sku, q] of qtyBySku.entries()) {
+    const part = partMap.get(sku);
+    if (!part) {
+      return res.status(404).json({ error: `Spare part SKU "${sku}" nahi mila.` });
+    }
+    const avail = Number(part.stock?.[fromBranch] ?? 0);
+    if (avail < q) {
+      return res.status(400).json({
+        error: `Insufficient ${fromBranch} stock for [${sku}] ${part.name}! Available: ${avail}, Requested: ${q}.`,
+      });
+    }
+  }
+
+  const batchId = `CHLN-${Date.now().toString(36).toUpperCase()}`;
+  const today = todayISTDate();
+  const baseCount = await Transfer.countDocuments();
+  const tsSuffix = Date.now().toString().slice(-3);
+
+  const partBulkOps = [];
+  const transferDocs = [];
+  let totalQty = 0;
+  let totalValue = 0;
+
+  let idx = 0;
+  for (const [sku, q] of qtyBySku.entries()) {
+    idx += 1;
+    const part = partMap.get(sku);
+    const unitPrice = Number(part.minSellingPrice || 0);
+    const rowValue = q * unitPrice;
+    totalQty += q;
+    totalValue += rowValue;
+
+    partBulkOps.push({
+      updateOne: {
+        filter: { sku },
+        update: {
+          $inc: {
+            [`stock.${fromBranch}`]: -q,
+            [`inTransit.${toBranch}`]: q,
+          },
+        },
+      },
+    });
+
+    transferDocs.push({
+      id: `IBT-${883 + baseCount + idx}-${tsSuffix}-${idx}`,
+      batchId,
+      date: today,
+      fromBranch,
+      toBranch,
+      sku,
+      partName: part.name,
+      qtyDispatched: q,
+      qtyReceived: null,
+      unitPrice,
+      totalTransferPrice: rowValue,
+      status: 'In-Transit',
+      requestedBy: req.user.name,
+      photoAttached: false,
+      note: note ? `${batchId} · ${note}` : `${batchId} · ${fromBranch} → ${toBranch}`,
+    });
+  }
+
+  if (partBulkOps.length > 0) await Part.bulkWrite(partBulkOps);
+  const created = await Transfer.insertMany(transferDocs);
+
+  await logAudit(req.user, {
+    branch: toBranch,
+    module: 'Stock Transfer',
+    action: `Batch Dispatched ${batchId}: ${transferDocs.length} parts (${totalQty} total pcs) from ${fromBranch} → ${toBranch} (Value ${formatINR(totalValue)}).`,
+    severity: 'info',
+  });
+
+  return res.status(201).json({ batchId, transfers: created, count: created.length, totalQty });
+});
+
+// Verify arrival of a full multi-item Challan Batch at once
+router.post('/transfers/batch/:batchId/receive', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
+  const { batchId } = req.params;
+  const rows = await Transfer.find({ batchId, status: 'In-Transit' });
+  if (!rows.length) {
+    return res.status(404).json({ error: 'No pending In-Transit items found for this Challan.' });
+  }
+
+  const receivedMap = new Map();
+  if (Array.isArray(req.body?.items)) {
+    for (const r of req.body.items) {
+      if (r?.id) receivedMap.set(r.id, Math.max(0, Number(r.qtyReceived ?? 0)));
+    }
+  }
+
+  const skus = [...new Set(rows.map((r) => r.sku))];
+  const partsList = await Part.find({ sku: { $in: skus } }).lean();
+  const partMap = new Map(partsList.map((p) => [p.sku, p]));
+
+  const partBulkOps = [];
+  const trBulkOps = [];
+  const valueAddedByBranch = new Map();
+  let totalShort = 0;
+
+  for (const tr of rows) {
+    const qtyRec = receivedMap.has(tr.id) ? Math.min(tr.qtyDispatched, receivedMap.get(tr.id)) : tr.qtyDispatched;
+    const isShort = qtyRec < tr.qtyDispatched;
+    if (isShort) totalShort += 1;
+    const part = partMap.get(tr.sku);
+    const unitPrice = Number(tr.unitPrice || part?.minSellingPrice || 0);
+    const addedValue = qtyRec * unitPrice;
+
+    partBulkOps.push({
+      updateOne: {
+        filter: { sku: tr.sku },
+        update: {
+          $inc: {
+            [`stock.${tr.toBranch}`]: qtyRec,
+            [`inTransit.${tr.toBranch}`]: -tr.qtyDispatched,
+          },
+        },
+      },
+    });
+
+    if (addedValue > 0) {
+      valueAddedByBranch.set(tr.toBranch, (valueAddedByBranch.get(tr.toBranch) || 0) + addedValue);
+    }
+
+    trBulkOps.push({
+      updateOne: {
+        filter: { id: tr.id },
+        update: {
+          $set: {
+            qtyReceived: qtyRec,
+            unitPrice,
+            totalTransferPrice: addedValue,
+            photoAttached: true,
+            status: isShort ? 'Shortage Flagged' : 'Verified',
+            note: isShort
+              ? `Shortage of ${tr.qtyDispatched - qtyRec} pcs on ${batchId}! Owner alerted.`
+              : `Batch ${batchId} verified & added ${formatINR(addedValue)} to ${tr.toBranch}.`,
+          },
+        },
+      },
+    });
+  }
+
+  if (partBulkOps.length > 0) await Part.bulkWrite(partBulkOps);
+  if (trBulkOps.length > 0) await Transfer.bulkWrite(trBulkOps);
+
+  // Clamp any negative inTransit edge cases safely
+  await Part.updateMany(
+    { sku: { $in: skus }, [`inTransit.${rows[0].toBranch}`]: { $lt: 0 } },
+    { $set: { [`inTransit.${rows[0].toBranch}`]: 0 } }
+  );
+
+  for (const [brId, val] of valueAddedByBranch.entries()) {
+    await Branch.updateOne({ id: brId }, { $inc: { transferAddedTotal: val } });
+  }
+
+  await logAudit(req.user, {
+    branch: rows[0].toBranch,
+    module: 'Stock Transfer',
+    action: totalShort > 0
+      ? `SHORTAGE FLAGGED on Batch ${batchId}: Verified ${rows.length} items (${totalShort} items short)!`
+      : `Verified Full Challan ${batchId}: ${rows.length} parts received at ${rows[0].toBranch}.`,
+    severity: totalShort > 0 ? 'critical' : 'info',
+  });
+
+  return res.json({ batchId, verifiedCount: rows.length, shortageCount: totalShort });
+});
+
 router.post('/transfers/:id/receive', requireRoles('owner', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const tr = await Transfer.findOne({ id: req.params.id });
   if (!tr) return res.status(404).json({ error: 'Transfer not found.' });
@@ -1803,45 +1996,124 @@ router.post('/transfers/:id/receive', requireRoles('owner', 'manager', 'storekee
   return res.json({ transfer: tr, isShort });
 });
 
-// ================= MANUAL PAPER BILLS (Admin & Accountant Only + Auto Stock Update) =================
+// ================= MANUAL PAPER BILLS (Multi-Item + Discount + Auto Stock Update on Accountant Approval) =================
 function computePaymentStatus(billedAmount, paidAmount) {
   const b = Number(billedAmount || 0);
   const p = Number(paidAmount || 0);
   if (p <= 0) return 'Unpaid';
-  if (p < b) return 'Half Paid';
+  if (b > 0 && p < b) return 'Half Paid';
   return 'Paid';
+}
+
+function getBillItemLines(bill) {
+  if (Array.isArray(bill?.items) && bill.items.length > 0) {
+    return bill.items;
+  }
+  if (bill?.sku) {
+    return [{ sku: bill.sku, qty: Math.max(1, Number(bill.qty || 1)) }];
+  }
+  return [];
 }
 
 router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
   const form = req.body || {};
-  const qty = Math.max(1, Number(form.qty || 1));
   const book = await BillBook.findOne({ id: form.bookId });
   const branch = !hasAllBranchAccess(req.user)
     ? req.user.branch
     : book?.branch || form.branch || 'HQ';
 
-  const part = await Part.findOne({ sku: form.sku });
-  if (!part) return res.status(404).json({ error: 'Selected spare part SKU not found.' });
+  // Support both multi-item array and single { sku, qty }
+  const rawItems = Array.isArray(form.items) && form.items.length > 0
+    ? form.items
+    : form.sku
+    ? [{ sku: form.sku, qty: form.qty || 1, unitRate: form.unitRate }]
+    : [];
 
-  const available = Number(part.stock?.[branch] ?? 0);
-  if (available < qty) {
-    return res.status(400).json({
-      error: `Insufficient stock in ${branch} for ${part.name}! Available: ${available}, Requested: ${qty}.`,
-    });
+  if (rawItems.length === 0) {
+    return res.status(400).json({ error: 'Bill me kam se kam ek spare part item add karein.' });
   }
 
-  // Stock deducts ONLY when Accountant approves this bill!
-  const minExpected = part.minSellingPrice * qty;
+  const qtyBySku = new Map();
+  for (const row of rawItems) {
+    const sku = String(row?.sku || '').trim();
+    const q = Math.floor(Number(row?.qty || 0));
+    if (!sku || q <= 0) {
+      return res.status(400).json({ error: 'Har billed item ki quantity 1 ya usse zyada honi chahiye.' });
+    }
+    qtyBySku.set(sku, (qtyBySku.get(sku) || 0) + q);
+  }
+
+  const skus = Array.from(qtyBySku.keys());
+  const partsList = await Part.find({ sku: { $in: skus } }).lean();
+  const partMap = new Map(partsList.map((p) => [p.sku, p]));
+
+  for (const [sku, q] of qtyBySku.entries()) {
+    const part = partMap.get(sku);
+    if (!part) return res.status(404).json({ error: `Selected spare part SKU "${sku}" not found.` });
+    const available = Number(part.stock?.[branch] ?? 0);
+    if (available < q) {
+      return res.status(400).json({
+        error: `Insufficient stock in ${branch} for [${sku}] ${part.name}! Available: ${available}, Requested: ${q}.`,
+      });
+    }
+  }
+
+  let totalQty = 0;
+  let computedTotalAmount = 0;
+  let minExpected = 0;
+  const normalizedItems = rawItems.map((row) => {
+    const sku = String(row.sku).trim();
+    const part = partMap.get(sku);
+    const q = Math.floor(Number(row.qty || 1));
+    const rate = row.unitRate !== undefined && row.unitRate !== ''
+      ? Math.max(0, Number(row.unitRate))
+      : Number(part.mrp || part.minSellingPrice || 0);
+    const lineTotal = row.lineTotal !== undefined && row.lineTotal !== ''
+      ? Math.max(0, Number(row.lineTotal))
+      : Number((q * rate).toFixed(2));
+    totalQty += q;
+    computedTotalAmount += lineTotal;
+    minExpected += Number(part.minSellingPrice || 0) * q;
+    return {
+      sku,
+      hsnCode: part.hsnCode || '',
+      partName: part.name || sku,
+      qty: q,
+      unitRate: rate,
+      lineTotal,
+      minSellingPrice: Number(part.minSellingPrice || 0),
+    };
+  });
+
   const existingBills = await ManualBill.find();
   const isOfflineQueue = Boolean(form.offlineMode);
 
-  const billedAmount = Number(form.billedAmount || 0);
+  const totalAmount = form.totalAmount !== undefined && form.totalAmount !== ''
+    ? Math.max(0, Number(form.totalAmount))
+    : Number(computedTotalAmount.toFixed(2));
+
+  // Final payable discounted amount (if user passes discountedAmount or billedAmount)
+  const rawDiscounted = form.discountedAmount !== undefined && form.discountedAmount !== ''
+    ? Number(form.discountedAmount)
+    : form.billedAmount !== undefined && form.billedAmount !== ''
+    ? Number(form.billedAmount)
+    : Math.max(0, totalAmount - Number(form.discountAmount || 0));
+
+  const billedAmount = Math.max(0, Number(rawDiscounted));
+  const discountAmount = form.discountAmount !== undefined && form.discountAmount !== ''
+    ? Math.max(0, Number(form.discountAmount))
+    : Math.max(0, Number((totalAmount - billedAmount).toFixed(2)));
+
   const paidAmount = form.paymentMode === 'Free/Goodwill'
     ? 0
     : form.paidAmount !== undefined && form.paidAmount !== ''
     ? Math.max(0, Math.min(billedAmount, Number(form.paidAmount)))
     : billedAmount;
   const paymentStatus = computePaymentStatus(billedAmount, paidAmount);
+
+  const skuSummary = normalizedItems.length === 1
+    ? normalizedItems[0].sku
+    : `${normalizedItems[0].sku} (+${normalizedItems.length - 1} more)`;
 
   const flags = isOfflineQueue
     ? []
@@ -1866,8 +2138,11 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
     customer: form.customer,
     customerPlace: form.customerPlace || '',
     vehicleNo: String(form.vehicleNo || '').toUpperCase(),
-    sku: form.sku,
-    qty,
+    sku: skuSummary,
+    qty: totalQty,
+    items: normalizedItems,
+    totalAmount,
+    discountAmount,
     billedAmount,
     paidAmount,
     paymentStatus,
@@ -1892,7 +2167,7 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
       branch,
       requestedBy: req.user.name,
       amount: minExpected,
-      detail: `Free part (${bill.sku}) to ${bill.customer} — Bill #${bill.serialNo}`,
+      detail: `Free parts (${skuSummary}, ${totalQty} pcs) to ${bill.customer} — Bill #${bill.serialNo}`,
       status: 'Pending',
       refId: id,
       date: bill.date,
@@ -1903,16 +2178,15 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
     branch,
     module: 'Manual Bills',
     action: isOfflineQueue
-      ? `Saved ${bill.bookId} #${bill.serialNo} in Offline Queue (Stock pending Accountant approval).`
+      ? `Saved ${bill.bookId} #${bill.serialNo} (${normalizedItems.length} items, ${totalQty} pcs) in Offline Queue (Stock pending Accountant approval).`
       : flags.length > 0
-      ? `FLAGGED ${bill.bookId} #${bill.serialNo} (${paymentStatus}, Pending Accountant Approval): ${flags.join(' | ')}.`
-      : `Created ${bill.bookId} #${bill.serialNo} (${formatINR(billedAmount)}, Paid ${formatINR(paidAmount)} · ${paymentStatus} · Pending Accountant Approval).`,
+      ? `FLAGGED ${bill.bookId} #${bill.serialNo} (${normalizedItems.length} items, ${paymentStatus}, Pending Accountant Approval): ${flags.join(' | ')}.`
+      : `Created ${bill.bookId} #${bill.serialNo} (${normalizedItems.length} items, ${totalQty} pcs · Total ${formatINR(totalAmount)} · Discount ${formatINR(discountAmount)} · Final ${formatINR(billedAmount)}, Paid ${formatINR(paidAmount)} · ${paymentStatus} · Pending Accountant Approval).`,
     severity: flags.length > 0 ? 'critical' : 'info',
   });
 
   return res.status(201).json({
     bill: sanitizeAlertFields(bill, req.user.role),
-    remainingBranchStock: part.stock[branch],
   });
 });
 
@@ -1946,9 +2220,17 @@ router.patch('/manual-bills/:id', requireRoles('owner', 'accountant', 'manager',
 
   const oldPaid = Number(bill.paidAmount ?? bill.billedAmount ?? 0);
   const oldMode = bill.paymentMode;
+  if (f.totalAmount !== undefined && Number(f.totalAmount) !== Number(bill.totalAmount || bill.billedAmount || 0)) {
+    bill.totalAmount = Math.max(0, Number(f.totalAmount));
+  }
   if (f.billedAmount !== undefined && Number(f.billedAmount) !== Number(bill.billedAmount)) {
-    changes.push(`Billed: ${formatINR(bill.billedAmount)} → ${formatINR(Number(f.billedAmount))}`);
+    changes.push(`Discounted/Billed: ${formatINR(bill.billedAmount)} → ${formatINR(Number(f.billedAmount))}`);
     bill.billedAmount = Math.max(0, Number(f.billedAmount));
+  }
+  if (f.discountAmount !== undefined) {
+    bill.discountAmount = Math.max(0, Number(f.discountAmount));
+  } else if (bill.totalAmount > 0) {
+    bill.discountAmount = Math.max(0, Number(bill.totalAmount) - Number(bill.billedAmount || 0));
   }
   if (f.paymentMode !== undefined && f.paymentMode !== bill.paymentMode) {
     changes.push(`Mode: ${bill.paymentMode} → ${f.paymentMode}`);
@@ -1983,7 +2265,7 @@ router.patch('/manual-bills/:id', requireRoles('owner', 'accountant', 'manager',
   return res.json({ bill: sanitizeAlertFields(bill, req.user.role) });
 });
 
-// STRICTLY ACCOUNTANT ONLY: Approve or Reject any Billing entry (deducts branch stock upon Approval!)
+// STRICTLY ACCOUNTANT ONLY: Approve or Reject any Billing entry (deducts branch stock across ALL bill items upon Approval!)
 router.patch('/manual-bills/:id/approve', requireRoles('accountant'), async (req, res) => {
   const { decision = 'Approved' } = req.body || {};
   if (!['Approved', 'Rejected'].includes(decision)) {
@@ -1992,21 +2274,42 @@ router.patch('/manual-bills/:id/approve', requireRoles('accountant'), async (req
   const bill = await ManualBill.findOne({ id: req.params.id });
   if (!bill) return res.status(404).json({ error: 'Bill not found.' });
 
+  const itemLines = getBillItemLines(bill);
+  const qtyBySku = new Map();
+  for (const row of itemLines) {
+    qtyBySku.set(row.sku, (qtyBySku.get(row.sku) || 0) + Number(row.qty || 1));
+  }
+  const skus = Array.from(qtyBySku.keys());
+  const partsList = skus.length > 0 ? await Part.find({ sku: { $in: skus } }).lean() : [];
+  const partMap = new Map(partsList.map((p) => [p.sku, p]));
+
   let stockNote = '';
-  const part = await Part.findOne({ sku: bill.sku });
   if (decision === 'Approved' && !bill.stockDeducted) {
-    if (!part) return res.status(404).json({ error: `Spare part ${bill.sku} not found in stock.` });
-    const avail = Number(part.stock?.[bill.branch] ?? 0);
-    if (avail < Number(bill.qty || 1)) {
-      return res.status(400).json({
-        error: `Cannot approve: Insufficient ${bill.branch} stock for ${part.name} (Available: ${avail}, Bill Qty: ${bill.qty}).`,
+    for (const [sku, q] of qtyBySku.entries()) {
+      const part = partMap.get(sku);
+      if (!part) return res.status(404).json({ error: `Spare part ${sku} not found in stock.` });
+      const avail = Number(part.stock?.[bill.branch] ?? 0);
+      if (avail < q) {
+        return res.status(400).json({
+          error: `Cannot approve: Insufficient ${bill.branch} stock for ${part.name} (${sku}) (Available: ${avail}, Bill Qty: ${q}).`,
+        });
+      }
+    }
+
+    const bulkOps = [];
+    for (const [sku, q] of qtyBySku.entries()) {
+      bulkOps.push({
+        updateOne: {
+          filter: { sku },
+          update: { $inc: { [`stock.${bill.branch}`]: -q } },
+        },
       });
     }
-    part.stock[bill.branch] = avail - Number(bill.qty || 1);
-    part.markModified('stock');
-    await part.save();
+    if (bulkOps.length > 0) await Part.bulkWrite(bulkOps);
     bill.stockDeducted = true;
-    stockNote = ` Stock ${part.sku} (${bill.branch}): ${avail} → ${part.stock[bill.branch]}.`;
+    stockNote = itemLines.length <= 1
+      ? ` Stock ${bill.sku} (${bill.branch}) deducted by ${bill.qty}.`
+      : ` Stock deducted for ${qtyBySku.size} items (${bill.qty} total pcs) in ${bill.branch}.`;
 
     if (bill.paidAmount > 0 && bill.paymentMode !== 'Free/Goodwill') {
       const br = await Branch.findOne({ id: bill.branch });
@@ -2016,11 +2319,18 @@ router.patch('/manual-bills/:id/approve', requireRoles('accountant'), async (req
       }
     }
   } else if (decision === 'Rejected' && bill.stockDeducted) {
-    if (part && part.stock && bill.branch in part.stock) {
-      part.stock[bill.branch] = Number(part.stock[bill.branch] || 0) + Number(bill.qty || 1);
-      part.markModified('stock');
-      await part.save();
+    const bulkOps = [];
+    for (const [sku, q] of qtyBySku.entries()) {
+      if (partMap.has(sku)) {
+        bulkOps.push({
+          updateOne: {
+            filter: { sku },
+            update: { $inc: { [`stock.${bill.branch}`]: q } },
+          },
+        });
+      }
     }
+    if (bulkOps.length > 0) await Part.bulkWrite(bulkOps);
     if (bill.paidAmount > 0 && bill.paymentMode !== 'Free/Goodwill') {
       const br = await Branch.findOne({ id: bill.branch });
       if (br) {
@@ -2029,7 +2339,7 @@ router.patch('/manual-bills/:id/approve', requireRoles('accountant'), async (req
       }
     }
     bill.stockDeducted = false;
-    stockNote = ` Stock ${bill.sku} restored to ${bill.branch}.`;
+    stockNote = ` Stock restored for ${qtyBySku.size} item(s) to ${bill.branch}.`;
   }
 
   bill.approvalStatus = decision;
@@ -2160,12 +2470,21 @@ router.delete('/manual-bills/:id', requireRoles('owner', 'accountant'), async (r
   if (!bill) return res.status(404).json({ error: 'Bill not found.' });
 
   if (bill.stockDeducted) {
-    const part = await Part.findOne({ sku: bill.sku });
-    if (part && part.stock && bill.branch in part.stock) {
-      part.stock[bill.branch] = Number(part.stock[bill.branch] || 0) + Number(bill.qty || 1);
-      part.markModified('stock');
-      await part.save();
+    const itemLines = getBillItemLines(bill);
+    const qtyBySku = new Map();
+    for (const row of itemLines) {
+      qtyBySku.set(row.sku, (qtyBySku.get(row.sku) || 0) + Number(row.qty || 1));
     }
+    const bulkOps = [];
+    for (const [sku, q] of qtyBySku.entries()) {
+      bulkOps.push({
+        updateOne: {
+          filter: { sku },
+          update: { $inc: { [`stock.${bill.branch}`]: q } },
+        },
+      });
+    }
+    if (bulkOps.length > 0) await Part.bulkWrite(bulkOps);
     if (bill.paidAmount > 0 && bill.paymentMode !== 'Free/Goodwill') {
       const br = await Branch.findOne({ id: bill.branch });
       if (br) {

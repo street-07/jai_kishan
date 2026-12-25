@@ -216,6 +216,7 @@ const partSchema = new mongoose.Schema({
 const transferSchema = new mongoose.Schema(
   {
     id: { type: String, unique: true, required: true },
+    batchId: { type: String, default: '' },
     date: String,
     fromBranch: String,
     toBranch: String,
@@ -253,6 +254,22 @@ const manualBillSchema = new mongoose.Schema(
     vehicleNo: { type: String, default: '' },
     sku: String,
     qty: Number,
+    items: {
+      type: [
+        {
+          sku: { type: String, required: true },
+          hsnCode: { type: String, default: '' },
+          partName: { type: String, default: '' },
+          qty: { type: Number, required: true },
+          unitRate: { type: Number, default: 0 },
+          lineTotal: { type: Number, default: 0 },
+          minSellingPrice: { type: Number, default: 0 },
+        },
+      ],
+      default: [],
+    },
+    totalAmount: { type: Number, default: 0 },
+    discountAmount: { type: Number, default: 0 },
     billedAmount: Number,
     paidAmount: { type: Number, default: 0 },
     paymentStatus: { type: String, enum: ['Paid', 'Half Paid', 'Unpaid'], default: 'Paid' },

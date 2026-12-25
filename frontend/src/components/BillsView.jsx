@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -10,6 +10,7 @@ import {
   CloudOff,
   Download,
   Edit3,
+  Eye,
   Filter,
   Plus,
   RefreshCw,
@@ -59,6 +60,14 @@ export function BillsView({
   const [dateTo, setDateTo] = useState('');
   const [billPartSearch, setBillPartSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+  const [showConfirmBill, setShowConfirmBill] = useState(false);
+  const [billSubmitting, setBillSubmitting] = useState(false);
+  const [viewItemsBill, setViewItemsBill] = useState(null);
+  const [billError, setBillError] = useState('');
+  const [billItems, setBillItems] = useState([]); // [{ sku, qty, unitRate }]
+  const [pickerQty, setPickerQty] = useState(1);
+  const [pickerRate, setPickerRate] = useState(0);
+  const [paidAutoSync, setPaidAutoSync] = useState(true);
   const [editTarget, setEditTarget] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [payTarget, setPayTarget] = useState(null);
@@ -72,10 +81,11 @@ export function BillsView({
     customer: '',
     customerPlace: '',
     vehicleNo: '',
-    sku: 'PRT-106',
-    qty: 1,
-    billedAmount: 1500,
-    paidAmount: 1500,
+    sku: parts[0]?.sku || '',
+    totalAmount: 0,
+    discountAmount: 0,
+    discountedAmount: 0,
+    paidAmount: 0,
     paymentMode: 'Cash',
     photoHash: '',
   });
@@ -87,9 +97,137 @@ export function BillsView({
   const activeBranch = isStorekeeper ? branchFilter : officeTab;
   const selectedBook = billBooks.find((b) => b.id === form.bookId);
   const formBranch = selectedBook?.branch || 'HQ';
-  const selectedPart = parts.find((p) => p.sku === form.sku);
-  const minExpected = selectedPart && selectedPart.minSellingPrice ? selectedPart.minSellingPrice * Number(form.qty || 1) : 0;
-  const branchAvailStock = selectedPart?.stock?.[formBranch] ?? 0;
+  const partLookup = useMemo(() => new Map(parts.map((p) => [p.sku, p])), [parts]);
+
+  const filteredBillParts = useMemo(() => {
+    const q = billPartSearch.toLowerCase().trim();
+    if (!q) return parts;
+    return parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q));
+  }, [parts, billPartSearch]);
+
+  const effectivePickerSku = useMemo(() => {
+    if (filteredBillParts.some((p) => p.sku === form.sku)) return form.sku;
+    return filteredBillParts[0]?.sku || parts[0]?.sku || '';
+  }, [filteredBillParts, parts, form.sku]);
+
+  const selectedPart = partLookup.get(effectivePickerSku);
+  const branchAvailStock = Number(selectedPart?.stock?.[formBranch] ?? 0);
+
+  // Enrich current multi-item bill rows with part info & branch stock
+  const enrichedBillItems = useMemo(() => {
+    return billItems.map((row) => {
+      const part = partLookup.get(row.sku);
+      const avail = Number(part?.stock?.[formBranch] ?? 0);
+      const qty = Math.max(0, Math.floor(Number(row.qty || 0)));
+      const unitRate = Math.max(0, Number(row.unitRate ?? part?.mrp ?? part?.minSellingPrice ?? 0));
+      const lineTotal = Number((qty * unitRate).toFixed(2));
+      const minSell = Number(part?.minSellingPrice || 0);
+      return {
+        sku: row.sku,
+        hsnCode: part?.hsnCode || '',
+        partName: part?.name || row.sku,
+        avail,
+        qty,
+        unitRate,
+        lineTotal,
+        minSellingPrice: minSell,
+      };
+    });
+  }, [billItems, partLookup, formBranch]);
+
+  const itemsTotalAmount = useMemo(
+    () => Number(enrichedBillItems.reduce((s, r) => s + r.lineTotal, 0).toFixed(2)),
+    [enrichedBillItems]
+  );
+  const billTotalQty = enrichedBillItems.reduce((s, r) => s + r.qty, 0);
+  const minExpected = enrichedBillItems.reduce((s, r) => s + r.minSellingPrice * r.qty, 0);
+
+  const syncTotalsFromItems = (nextItems, currentDiscountAmt = form.discountAmount, isFree = form.paymentMode === 'Free/Goodwill') => {
+    const sum = Number(
+      nextItems
+        .reduce((s, r) => s + Math.max(0, Math.floor(Number(r.qty || 0))) * Math.max(0, Number(r.unitRate || 0)), 0)
+        .toFixed(2)
+    );
+    const disc = Math.min(sum, Math.max(0, Number(currentDiscountAmt || 0)));
+    const discAmt = Number(Math.max(0, sum - disc).toFixed(2));
+    setForm((prev) => ({
+      ...prev,
+      totalAmount: sum,
+      discountAmount: disc,
+      discountedAmount: discAmt,
+      paidAmount: isFree ? 0 : paidAutoSync ? discAmt : Math.min(discAmt, Number(prev.paidAmount || 0)),
+    }));
+  };
+
+  const handleSelectPickerPart = (sku) => {
+    const p = partLookup.get(sku);
+    const defaultRate = Number(p?.mrp || p?.minSellingPrice || 0);
+    setForm((prev) => ({ ...prev, sku }));
+    setPickerRate(defaultRate);
+  };
+
+  const handleAddBillItem = () => {
+    setBillError('');
+    const part = selectedPart;
+    if (!part) {
+      setBillError('Pehle ek valid spare part select karein.');
+      return;
+    }
+    const q = Math.floor(Number(pickerQty || 0));
+    if (q <= 0) {
+      setBillError('Quantity kam se kam 1 honi chahiye.');
+      return;
+    }
+    const avail = Number(part.stock?.[formBranch] ?? 0);
+    const existing = billItems.find((x) => x.sku === part.sku);
+    const nextQty = (existing?.qty || 0) + q;
+    if (nextQty > avail) {
+      setBillError(`[${part.sku}] ${part.name} me ${formBranch} stock sirf ${avail} pcs hai (Total billed qty: ${nextQty}).`);
+      return;
+    }
+    const rate = pickerRate !== '' && pickerRate !== undefined ? Math.max(0, Number(pickerRate)) : Number(part.mrp || part.minSellingPrice || 0);
+    const nextItems = existing
+      ? billItems.map((x) => (x.sku === part.sku ? { ...x, qty: nextQty, unitRate: rate } : x))
+      : [...billItems, { sku: part.sku, qty: q, unitRate: rate }];
+    setBillItems(nextItems);
+    syncTotalsFromItems(nextItems);
+    setPickerQty(1);
+  };
+
+  const handleUpdateBillRow = (sku, field, val) => {
+    setBillError('');
+    const nextItems = billItems.map((row) => {
+      if (row.sku !== sku) return row;
+      if (field === 'qty') return { ...row, qty: Math.max(0, Math.floor(Number(val || 0))) };
+      return { ...row, unitRate: Math.max(0, Number(val || 0)) };
+    });
+    setBillItems(nextItems);
+    syncTotalsFromItems(nextItems);
+  };
+
+  const handleRemoveBillRow = (sku) => {
+    setBillError('');
+    const nextItems = billItems.filter((x) => x.sku !== sku);
+    setBillItems(nextItems);
+    syncTotalsFromItems(nextItems);
+  };
+
+  const effectiveTotalAmount = Number(form.totalAmount ?? itemsTotalAmount);
+  const effectiveDiscountedAmount = Math.max(0, Number(form.discountedAmount ?? effectiveTotalAmount));
+  const effectiveDiscountGiven = Math.max(0, Number((effectiveTotalAmount - effectiveDiscountedAmount).toFixed(2)));
+  const effectivePaidAmount =
+    form.paymentMode === 'Free/Goodwill'
+      ? 0
+      : Math.max(0, Math.min(effectiveDiscountedAmount, Number(form.paidAmount ?? 0)));
+  const liveBillPayStatus =
+    form.paymentMode === 'Free/Goodwill'
+      ? 'Free / Goodwill'
+      : effectivePaidAmount <= 0
+      ? 'Unpaid'
+      : effectivePaidAmount < effectiveDiscountedAmount
+      ? 'Half Paid'
+      : 'Paid';
+  const liveBillDue = Math.max(0, Number((effectiveDiscountedAmount - effectivePaidAmount).toFixed(2)));
 
   const offlineCount = manualBills.filter((b) => b.syncStatus === 'Offline Queue').length;
   const visibleBooks = billBooks.filter((bk) => activeBranch === 'ALL' || bk.branch === activeBranch);
@@ -170,42 +308,128 @@ export function BillsView({
 
   const handleOpenAdd = () => {
     const defaultBook = activeBranch !== 'ALL' ? billBooks.find((b) => b.branch === activeBranch) || billBooks[0] : billBooks[0];
+    const targetBranch = defaultBook?.branch || 'HQ';
+    const firstWithStock = parts.find((p) => Number(p.stock?.[targetBranch] ?? 0) > 0) || parts[0];
+    const defaultRate = Number(firstWithStock?.mrp || firstWithStock?.minSellingPrice || 0);
     if (defaultBook) {
       const used = manualBills.filter((b) => b.bookId === defaultBook.id).map((b) => b.serialNo);
       const nextSerial = used.length > 0 ? Math.max(...used) + 1 : defaultBook.start;
-      setForm((prev) => ({ ...prev, bookId: defaultBook.id, serialNo: nextSerial }));
+      setForm((prev) => ({
+        ...prev,
+        bookId: defaultBook.id,
+        serialNo: nextSerial,
+        sku: firstWithStock?.sku || '',
+        totalAmount: 0,
+        discountAmount: 0,
+        discountedAmount: 0,
+        paidAmount: 0,
+      }));
     }
+    setBillPartSearch('');
+    setBillItems([]);
+    setPickerQty(1);
+    setPickerRate(defaultRate);
+    setPaidAutoSync(true);
+    setBillError('');
+    setShowConfirmBill(false);
     setShowAdd(true);
   };
 
-  const handleSubmit = async (e) => {
+  const handleOpenBillConfirm = (e) => {
     e.preventDefault();
-    const ok = await onAddManualBill({
-      ...form,
-      branch: formBranch,
-      minExpected,
-      photoHash: form.photoHash || `mock_${form.bookId}_${form.serialNo}`,
-    });
-    if (ok !== false) {
-      setShowAdd(false);
-      setPhotoName('');
-      setForm((prev) => ({
-        ...prev,
-        serialNo: Number(prev.serialNo) + 1,
-        customer: '',
-        customerPlace: '',
-        vehicleNo: '',
-        photoHash: '',
-      }));
+    setBillError('');
+    if (!String(form.customer || '').trim()) {
+      setBillError('Customer Name daalna zaroori hai.');
+      return;
+    }
+
+    let finalItems = billItems;
+    if (finalItems.length === 0) {
+      if (!selectedPart) {
+        setBillError('Kam se kam ek spare part bill me add karein.');
+        return;
+      }
+      const q = Math.floor(Number(pickerQty || 0));
+      const avail = Number(selectedPart.stock?.[formBranch] ?? 0);
+      if (q <= 0 || q > avail) {
+        setBillError(`[${selectedPart.sku}] ${selectedPart.name} me ${formBranch} stock sirf ${avail} pcs hai.`);
+        return;
+      }
+      const rate = Number(pickerRate ?? selectedPart.mrp ?? selectedPart.minSellingPrice ?? 0);
+      finalItems = [{ sku: selectedPart.sku, qty: q, unitRate: rate }];
+      setBillItems(finalItems);
+      syncTotalsFromItems(finalItems);
+    } else {
+      for (const row of finalItems) {
+        const p = partLookup.get(row.sku);
+        const avail = Number(p?.stock?.[formBranch] ?? 0);
+        if (row.qty <= 0 || row.qty > avail) {
+          setBillError(`[${row.sku}] ${p?.name || ''} ki quantity valid nahi hai (${formBranch} Stock: ${avail}, Entered: ${row.qty}).`);
+          return;
+        }
+      }
+    }
+
+    setShowConfirmBill(true);
+  };
+
+  const handleFinalSubmitBill = async () => {
+    if (billSubmitting) return;
+    setBillSubmitting(true);
+    try {
+      const ok = await onAddManualBill({
+        bookId: form.bookId,
+        serialNo: Number(form.serialNo),
+        branch: formBranch,
+        customer: form.customer,
+        customerPlace: form.customerPlace,
+        vehicleNo: form.vehicleNo,
+        items: enrichedBillItems,
+        totalAmount: effectiveTotalAmount,
+        discountAmount: effectiveDiscountGiven,
+        discountedAmount: effectiveDiscountedAmount,
+        billedAmount: effectiveDiscountedAmount,
+        paidAmount: effectivePaidAmount,
+        minExpected,
+        paymentMode: form.paymentMode,
+        photoHash: form.photoHash || `mock_${form.bookId}_${form.serialNo}_${Date.now()}`,
+        _alreadyConfirmed: true,
+      });
+      if (ok !== false) {
+        setShowConfirmBill(false);
+        setShowAdd(false);
+        setPhotoName('');
+        setBillItems([]);
+        setPaidAutoSync(true);
+        setForm((prev) => ({
+          ...prev,
+          serialNo: Number(prev.serialNo) + 1,
+          customer: '',
+          customerPlace: '',
+          vehicleNo: '',
+          totalAmount: 0,
+          discountAmount: 0,
+          discountedAmount: 0,
+          paidAmount: 0,
+          photoHash: '',
+        }));
+      }
+    } finally {
+      setBillSubmitting(false);
     }
   };
 
   const exportTallyCsv = () => {
-    const headers = ['BillBook,SerialNo,Branch,Date,Customer,Place,VehicleNo,SKU,Qty,BilledAmount,PaidAmount,PaymentStatus,MinExpected,PaymentMode,Flags'];
+    const headers = ['BillBook,SerialNo,Branch,Date,Customer,Place,VehicleNo,SKU_Items,TotalQty,TotalAmount,DiscountAmount,DiscountedBilledAmount,PaidAmount,PaymentStatus,MinExpected,PaymentMode,Flags'];
     const rows = visibleBills.map((b) => {
       const paid = b.paidAmount ?? b.billedAmount;
       const st = b.paymentStatus || 'Paid';
-      return [b.bookId, b.serialNo, b.branch, b.date, `"${b.customer}"`, `"${b.customerPlace || ''}"`, `"${b.vehicleNo || ''}"`, b.sku, b.qty, b.billedAmount, paid, st, b.minExpected, b.paymentMode, `"${isOwner ? (b.flags || []).join(' | ') : ''}"`].join(',');
+      const itemsSummary = Array.isArray(b.items) && b.items.length > 0
+        ? b.items.map((it) => `${it.sku}x${it.qty}`).join(' | ')
+        : b.sku;
+      const grossTotal = b.totalAmount || b.billedAmount;
+      const disc = b.discountAmount || 0;
+      return [b.bookId, b.serialNo, b.branch, b.date, `"${b.customer}"`, `"${b.customerPlace || ''}"`, `"${b.vehicleNo || ''}"`, `"${itemsSummary}"`, b.qty, grossTotal, disc, b.billedAmount, paid, st, b.minExpected, b.paymentMode, `"${isOwner ? (b.flags || []).join(' | ') : ''}"`].join(',');
     });
     const blob = new Blob([[...headers, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -512,9 +736,31 @@ export function BillsView({
                           <div className="mt-0.5 font-mono text-[10px] font-bold text-sky-700">{b.vehicleNo}</div>
                         )}
                       </td>
-                      <td className="px-4 py-3">{b.sku} × {b.qty}</td>
+                      <td className="px-4 py-3">
+                        {Array.isArray(b.items) && b.items.length > 1 ? (
+                          <div className="space-y-1">
+                            <div className="font-semibold text-slate-800">
+                              {b.items.length} Items · {b.qty} pcs
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setViewItemsBill(b)}
+                              className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
+                            >
+                              <Eye className="h-3 w-3" /> View {b.items.length} Items
+                            </button>
+                          </div>
+                        ) : (
+                          <span>{b.sku} × {b.qty}</span>
+                        )}
+                      </td>
                       {!isPartsManager && (
                         <td className="px-4 py-3 text-right">
+                          {Number(b.discountAmount || 0) > 0 && (
+                            <div className="text-[10px] text-slate-400">
+                              Total: <span className="line-through">{formatINR(b.totalAmount || Number(b.billedAmount || 0) + Number(b.discountAmount || 0))}</span> · Disc −{formatINR(b.discountAmount)}
+                            </div>
+                          )}
                           <div className="font-bold text-slate-900">{formatINR(b.billedAmount)}</div>
                           <div className="text-[11px] text-slate-500">
                             Paid: <span className="font-semibold text-emerald-700">{formatINR(paidAmt)}</span>
@@ -753,120 +999,553 @@ export function BillsView({
         </div>
       )}
 
-      {/* Capture Paper Bill Modal */}
+      {/* Wide Multi-Item Capture Paper Bill Modal (Supports 50+ items + Total & Discounted Amount + Payment Status Check) */}
       <Modal
         open={showAdd}
         onClose={() => setShowAdd(false)}
-        title="Capture Office Bill (Auto-Updates Branch Stock)"
-        subtitle="Bill save hote hi us office ka part stock automatically minus hoga. Paid amount kam daaloge to Unpaid / Half Paid me aayega."
+        size="max-w-5xl"
+        title="Capture Office Bill — Multi-Item Entry (Auto-Updates Branch Stock)"
+        subtitle="Ek customer ke ek bill me 50+ spare parts add karein. Discounted Amount aur Amount Paid compare karke Full Paid / Half Paid decide hoga."
       >
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="text-xs font-medium text-slate-700">
-            Office Bill Book
-            <select
-              disabled={branchFilter !== 'ALL' && visibleBooks.length <= 1}
-              value={form.bookId}
-              onChange={(e) => {
-                const bkId = e.target.value;
-                const used = manualBills.filter((b) => b.bookId === bkId).map((b) => b.serialNo);
-                const bk = billBooks.find((x) => x.id === bkId);
-                const nextSerial = used.length > 0 ? Math.max(...used) + 1 : bk?.start || 1;
-                setForm({ ...form, bookId: bkId, serialNo: nextSerial });
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
-            >
-              {(branchFilter === 'ALL' ? billBooks : visibleBooks).map((bk) => (
-                <option key={bk.id} value={bk.id}>{bk.id} ({bk.branch})</option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-medium text-slate-700">
-            Printed Serial No. *
-            <input type="number" required value={form.serialNo} onChange={(e) => setForm({ ...form, serialNo: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-          </label>
-          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
-            Customer Name *
-            <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} placeholder="e.g. Ramesh Kisan" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </label>
-          <label className="text-xs font-medium text-slate-700">
-            Customer Place / Village
-            <input value={form.customerPlace} onChange={(e) => setForm({ ...form, customerPlace: e.target.value })} placeholder="e.g. Pipariya Kalan" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </label>
-          <label className="text-xs font-medium text-slate-700">
-            Vehicle Number (Optional)
-            <input value={form.vehicleNo} onChange={(e) => setForm({ ...form, vehicleNo: e.target.value.toUpperCase() })} placeholder="MP-15-TR-XXXX" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-          </label>
-          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
-            Search & Select Part Sold ({formBranch} Stock: {branchAvailStock})
-            <input
-              value={billPartSearch}
-              onChange={(e) => {
-                const q = e.target.value;
-                setBillPartSearch(q);
-                const matches = parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name}`.toLowerCase().includes(q.toLowerCase().trim()));
-                if (matches.length > 0 && !matches.some((m) => m.sku === form.sku)) {
-                  setForm((prev) => ({ ...prev, sku: matches[0].sku }));
-                }
-              }}
-              placeholder="Search spare part by Parts Number, HSN Code or Name..."
-              className="mt-1 mb-1.5 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-            />
-            <select value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
-              {parts
-                .filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(billPartSearch.toLowerCase().trim()))
-                .map((p) => (
-                  <option key={p.sku} value={p.sku}>
-                    [{p.sku}{p.hsnCode ? ` · HSN:${p.hsnCode}` : ''}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs{canSeeMinSell ? ` · Min ₹${p.minSellingPrice}` : ''})
-                  </option>
+        <form onSubmit={handleOpenBillConfirm} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="text-xs font-medium text-slate-700">
+              Office Bill Book
+              <select
+                disabled={branchFilter !== 'ALL' && visibleBooks.length <= 1}
+                value={form.bookId}
+                onChange={(e) => {
+                  const bkId = e.target.value;
+                  const used = manualBills.filter((b) => b.bookId === bkId).map((b) => b.serialNo);
+                  const bk = billBooks.find((x) => x.id === bkId);
+                  const nextSerial = used.length > 0 ? Math.max(...used) + 1 : bk?.start || 1;
+                  setBillError('');
+                  setForm({ ...form, bookId: bkId, serialNo: nextSerial });
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:bg-slate-100"
+              >
+                {(branchFilter === 'ALL' ? billBooks : visibleBooks).map((bk) => (
+                  <option key={bk.id} value={bk.id}>{bk.id} ({bk.branch})</option>
                 ))}
-            </select>
-          </label>
-          <label className="text-xs font-medium text-slate-700">
-            Qty
-            <input type="number" min="1" max={Math.max(1, branchAvailStock)} value={form.qty} onChange={(e) => setForm({ ...form, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
-          </label>
-          <label className="text-xs font-medium text-slate-700">
-            Total Bill Amount {canSeeMinSell ? `(Min: ${formatINR(minExpected)})` : '(₹)'}
-            <input
-              type="number"
-              min="0"
-              value={form.billedAmount}
-              onChange={(e) => setForm({ ...form, billedAmount: Number(e.target.value), paidAmount: Number(e.target.value) })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
-            />
-          </label>
-          <label className="text-xs font-medium text-slate-700">
-            Paid Now (0 = Unpaid, Less = Half Paid)
-            <input
-              type="number"
-              min="0"
-              max={form.billedAmount}
-              value={form.paidAmount}
-              onChange={(e) => setForm({ ...form, paidAmount: Number(e.target.value) })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
-            />
-          </label>
-          <label className="text-xs font-medium text-slate-700 sm:col-span-2">
-            Payment Mode
-            <select value={form.paymentMode} onChange={(e) => setForm({ ...form, paymentMode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
-              <option>Cash</option>
-              <option>UPI</option>
-              <option>Credit</option>
-              <option>Free/Goodwill</option>
-            </select>
-          </label>
-          <label className="sm:col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600 hover:border-emerald-400 hover:bg-emerald-50">
-            <Camera className="h-4 w-4 text-emerald-700" />
-            {photoName ? `Selected: ${photoName} (SHA-256 Hashed)` : 'Upload / Click Bill Photo (Detects Duplicate Bills!)'}
-            <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
-          </label>
-          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Printed Serial No. *
+              <input type="number" required value={form.serialNo} onChange={(e) => setForm({ ...form, serialNo: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Customer Name *
+              <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} placeholder="e.g. Ramesh Kisan" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Customer Place / Village
+              <input value={form.customerPlace} onChange={(e) => setForm({ ...form, customerPlace: e.target.value })} placeholder="e.g. Barkagaon" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Vehicle No. (Optional)
+              <input value={form.vehicleNo} onChange={(e) => setForm({ ...form, vehicleNo: e.target.value.toUpperCase() })} placeholder="JH-02-TR-XXXX" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+            </label>
+          </div>
+
+          {/* Search & Add Spare Part Row */}
+          <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
+              <span>Search &amp; Add Spare Part to Bill ({enrichedBillItems.length} added)</span>
+              <span className="rounded-full bg-white px-2.5 py-0.5 border border-sky-200 text-sky-800">
+                {formBranch} Stock: {branchAvailStock} pcs · MRP {formatINR(selectedPart?.mrp || 0)}
+                {canSeeMinSell ? ` · Min ${formatINR(selectedPart?.minSellingPrice || 0)}` : ''}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 items-end">
+              <div className="md:col-span-4 relative">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={billPartSearch}
+                  onChange={(e) => {
+                    const q = e.target.value;
+                    setBillPartSearch(q);
+                    const matches = parts.filter((p) => `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q.toLowerCase().trim()));
+                    if (matches.length > 0 && !matches.some((m) => m.sku === form.sku)) {
+                      handleSelectPickerPart(matches[0].sku);
+                    }
+                  }}
+                  placeholder="Search Parts No, HSN Code or Name..."
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-2 text-xs outline-none focus:border-sky-600"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <select
+                  value={effectivePickerSku}
+                  onChange={(e) => handleSelectPickerPart(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+                >
+                  {filteredBillParts.length === 0 ? (
+                    <option value="">No matching parts</option>
+                  ) : (
+                    filteredBillParts.slice(0, 350).map((p) => (
+                      <option key={p.sku} value={p.sku}>
+                        [{p.sku}{p.hsnCode ? ` · ${p.hsnCode}` : ''}] {p.name} ({formBranch}: {p.stock?.[formBranch] ?? 0} pcs · MRP ₹{p.mrp || 0})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div className="md:col-span-1">
+                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Qty</label>
+                <input
+                  type="number"
+                  min="1"
+                  max={Math.max(1, branchAvailStock)}
+                  value={pickerQty}
+                  onChange={(e) => setPickerQty(Number(e.target.value))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddBillItem();
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-bold text-center"
+                />
+              </div>
+              <div className="md:col-span-1">
+                <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Rate (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={pickerRate}
+                  onChange={(e) => setPickerRate(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddBillItem();
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-bold text-right"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleAddBillItem}
+                  disabled={!selectedPart || branchAvailStock < 1}
+                  className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Item
+                </button>
+              </div>
+            </div>
+            {filteredBillParts.length > 350 && (
+              <div className="text-[11px] text-slate-500">
+                Showing first 350 of {filteredBillParts.length} matches — search box me Parts No / Name likh kar filter karein.
+              </div>
+            )}
+          </div>
+
+          {billError && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800">
+              {billError}
+            </div>
+          )}
+
+          {/* Bill Items Table (Supports 50+ items cleanly) */}
+          <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+              <div className="text-xs font-bold text-slate-800">
+                Bill Items List ({enrichedBillItems.length} items · {billTotalQty} total pcs · Items Sum: {formatINR(itemsTotalAmount)})
+              </div>
+              {billItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillItems([]);
+                    syncTotalsFromItems([]);
+                  }}
+                  className="text-[11px] font-bold text-rose-600 hover:underline"
+                >
+                  Clear All Items
+                </button>
+              )}
+            </div>
+            <div className="max-h-[32vh] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 w-10">#</th>
+                    <th className="px-3 py-2">Parts Number / Description</th>
+                    <th className="px-3 py-2 text-center">{formBranch} Stock</th>
+                    <th className="px-3 py-2 text-center w-24">Qty</th>
+                    <th className="px-3 py-2 text-right w-28">Rate (₹)</th>
+                    <th className="px-3 py-2 text-right">Line Total</th>
+                    <th className="px-3 py-2 text-right w-14">Del</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {enrichedBillItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
+                        Upar se parts select karke <strong>+ Add Item</strong> dabayein (ek customer ke liye 50+ items add kar sakte hain).
+                      </td>
+                    </tr>
+                  ) : (
+                    enrichedBillItems.map((row, idx) => {
+                      const isRowBad = row.qty <= 0 || row.qty > row.avail;
+                      return (
+                        <tr key={row.sku} className={isRowBad ? 'bg-rose-50/70' : 'hover:bg-slate-50'}>
+                          <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                          <td className="px-3 py-2">
+                            <div className="font-mono text-[11px] font-bold text-slate-800">
+                              {row.sku}
+                              {row.hsnCode ? <span className="ml-1.5 text-slate-400">HSN: {row.hsnCode}</span> : null}
+                            </div>
+                            <div className="text-xs font-medium text-slate-700">{row.partName}</div>
+                          </td>
+                          <td className="px-3 py-2 text-center font-bold text-slate-700">{row.avail} pcs</td>
+                          <td className="px-3 py-2 text-center">
+                            <input
+                              type="number"
+                              min="1"
+                              max={Math.max(1, row.avail)}
+                              value={row.qty}
+                              onChange={(e) => handleUpdateBillRow(row.sku, 'qty', e.target.value)}
+                              className={`w-20 rounded-lg border px-2 py-1 text-center text-xs font-bold ${
+                                isRowBad ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-slate-300'
+                              }`}
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <input
+                              type="number"
+                              min="0"
+                              value={row.unitRate}
+                              onChange={(e) => handleUpdateBillRow(row.sku, 'unitRate', e.target.value)}
+                              className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-right text-xs font-bold"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold text-slate-900">{formatINR(row.lineTotal)}</td>
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveBillRow(row.sku)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              title="Remove Item"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Total Amount -> Discounted Amount -> Amount Paid Comparison Section */}
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:grid-cols-2">
+            <div className="space-y-3">
+              <label className="block text-xs font-medium text-slate-700">
+                Total Amount {canSeeMinSell ? `(Min Expected: ${formatINR(minExpected)})` : '(₹)'}
+                <input
+                  type="number"
+                  min="0"
+                  value={form.totalAmount}
+                  onChange={(e) => {
+                    const tot = Math.max(0, Number(e.target.value));
+                    const disc = Math.min(tot, Math.max(0, Number(form.discountAmount || 0)));
+                    const discAmt = Math.max(0, tot - disc);
+                    setForm((prev) => ({
+                      ...prev,
+                      totalAmount: tot,
+                      discountAmount: disc,
+                      discountedAmount: discAmt,
+                      paidAmount: prev.paymentMode === 'Free/Goodwill' ? 0 : paidAutoSync ? discAmt : Math.min(discAmt, Number(prev.paidAmount || 0)),
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900"
+                />
+              </label>
+
+              {/* Discounted Amount right below Total Amount */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Discounted Amount (Final Bill ₹) *
+                  <input
+                    type="number"
+                    min="0"
+                    max={effectiveTotalAmount}
+                    value={form.discountedAmount}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value));
+                      const disc = Math.max(0, Number((effectiveTotalAmount - val).toFixed(2)));
+                      setForm((prev) => ({
+                        ...prev,
+                        discountedAmount: val,
+                        discountAmount: disc,
+                        paidAmount: prev.paymentMode === 'Free/Goodwill' ? 0 : paidAutoSync ? val : Math.min(val, Number(prev.paidAmount || 0)),
+                      }));
+                    }}
+                    className="mt-1 w-full rounded-lg border border-emerald-400 bg-white px-3 py-2 text-sm font-extrabold text-emerald-900"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Discount Given (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    max={effectiveTotalAmount}
+                    value={form.discountAmount}
+                    onChange={(e) => {
+                      const disc = Math.min(effectiveTotalAmount, Math.max(0, Number(e.target.value)));
+                      const discAmt = Math.max(0, Number((effectiveTotalAmount - disc).toFixed(2)));
+                      setForm((prev) => ({
+                        ...prev,
+                        discountAmount: disc,
+                        discountedAmount: discAmt,
+                        paidAmount: prev.paymentMode === 'Free/Goodwill' ? 0 : paidAutoSync ? discAmt : Math.min(discAmt, Number(prev.paidAmount || 0)),
+                      }));
+                    }}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700"
+                  />
+                </label>
+              </div>
+              <div className="text-[11px] font-medium text-slate-500">
+                Amount Paid ko <strong>Discounted Amount ({formatINR(effectiveDiscountedAmount)})</strong> se compare karke Paid / Half Paid decide kiya jayega.
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Amount Paid Now (0 = Unpaid, Less = Half Paid)
+                  <input
+                    type="number"
+                    min="0"
+                    max={effectiveDiscountedAmount}
+                    disabled={form.paymentMode === 'Free/Goodwill'}
+                    value={form.paymentMode === 'Free/Goodwill' ? 0 : form.paidAmount}
+                    onChange={(e) => {
+                      setPaidAutoSync(false);
+                      const val = Math.max(0, Math.min(effectiveDiscountedAmount, Number(e.target.value)));
+                      setForm({ ...form, paidAmount: val });
+                    }}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  Payment Mode
+                  <select
+                    value={form.paymentMode}
+                    onChange={(e) => {
+                      const mode = e.target.value;
+                      setForm((prev) => ({
+                        ...prev,
+                        paymentMode: mode,
+                        paidAmount: mode === 'Free/Goodwill' ? 0 : paidAutoSync ? effectiveDiscountedAmount : prev.paidAmount,
+                      }));
+                    }}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                  >
+                    <option>Cash</option>
+                    <option>UPI</option>
+                    <option>Credit</option>
+                    <option>Free/Goodwill</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Live Paid vs Discounted Amount Comparison Banner */}
+              <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                liveBillPayStatus === 'Paid'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  : liveBillPayStatus === 'Half Paid'
+                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                  : 'border-rose-300 bg-rose-50 text-rose-900'
+              }`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold">Payment Status Decision:</span>
+                  <Badge tone={liveBillPayStatus === 'Paid' ? 'green' : liveBillPayStatus === 'Half Paid' ? 'amber' : 'red'}>
+                    {liveBillPayStatus === 'Paid' ? 'FULL PAID' : liveBillPayStatus.toUpperCase()}
+                  </Badge>
+                </div>
+                <div className="mt-1 text-[11px]">
+                  Discounted Bill: <strong>{formatINR(effectiveDiscountedAmount)}</strong> · Paid: <strong>{formatINR(effectivePaidAmount)}</strong> · Balance Due: <strong>{formatINR(liveBillDue)}</strong>
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:border-emerald-400 hover:bg-emerald-50">
+                <Camera className="h-4 w-4 text-emerald-700" />
+                {photoName ? `Selected: ${photoName} (SHA-256 Hashed)` : 'Upload / Click Bill Photo (Detects Duplicate Bills!)'}
+                <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button type="button" onClick={() => setShowAdd(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold">Cancel</button>
-            <button type="submit" className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800">
-              {offlineMode ? 'Save to Offline Queue' : 'Save Bill & Deduct Stock'}
+            <button type="submit" className="rounded-lg bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800">
+              Match Bill &amp; Save ({enrichedBillItems.length > 0 ? `${enrichedBillItems.length} Items` : 'Review'})
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Bill Match Confirmation Popup before Final Save */}
+      <Modal
+        open={showConfirmBill}
+        onClose={() => !billSubmitting && setShowConfirmBill(false)}
+        size="max-w-4xl"
+        title={`Confirm & Match Bill — ${form.bookId} #${form.serialNo}`}
+        subtitle="Final save karne se pehle bill ke sabhi items, Total Amount, Discounted Amount aur Paid/Half Paid status match kar lein."
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Customer / Place</div>
+              <div className="font-extrabold text-slate-900">{form.customer}{form.customerPlace ? ` · ${form.customerPlace}` : ''}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Branch &amp; Book</div>
+              <div className="font-bold text-slate-900">{formBranch} · {form.bookId} #{form.serialNo}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Items &amp; Quantity</div>
+              <div className="font-bold text-slate-900">{enrichedBillItems.length} Parts · {billTotalQty} pcs</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Payment Mode / Vehicle</div>
+              <div className="font-bold text-slate-900">{form.paymentMode}{form.vehicleNo ? ` · ${form.vehicleNo}` : ''}</div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <div className="max-h-[38vh] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2">Parts Number / Description</th>
+                    <th className="px-3 py-2 text-center">{formBranch} Stock</th>
+                    <th className="px-3 py-2 text-center">Qty</th>
+                    <th className="px-3 py-2 text-right">Rate (₹)</th>
+                    <th className="px-3 py-2 text-right">Line Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {enrichedBillItems.map((row, idx) => (
+                    <tr key={row.sku} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                      <td className="px-3 py-2">
+                        <div className="font-mono text-[11px] font-bold text-slate-900">{row.sku}</div>
+                        <div className="text-xs text-slate-700">{row.partName}</div>
+                      </td>
+                      <td className="px-3 py-2 text-center text-slate-600">{row.avail} pcs</td>
+                      <td className="px-3 py-2 text-center font-extrabold text-sky-700">{row.qty} pcs</td>
+                      <td className="px-3 py-2 text-right font-semibold text-slate-700">{formatINR(row.unitRate)}</td>
+                      <td className="px-3 py-2 text-right font-bold text-slate-900">{formatINR(row.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs tabular-nums">
+            <div>
+              <div className="text-[11px] text-slate-500">Total Amount</div>
+              <div className="text-sm font-bold text-slate-900">{formatINR(effectiveTotalAmount)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">Discount Given</div>
+              <div className="text-sm font-bold text-amber-700">− {formatINR(effectiveDiscountGiven)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">Discounted Amount</div>
+              <div className="text-sm font-extrabold text-emerald-800">{formatINR(effectiveDiscountedAmount)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">Amount Paid Now</div>
+              <div className="text-sm font-extrabold text-sky-800">{formatINR(effectivePaidAmount)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">Status Decision</div>
+              <div className="mt-0.5">
+                <Badge tone={liveBillPayStatus === 'Paid' ? 'green' : liveBillPayStatus === 'Half Paid' ? 'amber' : 'red'}>
+                  {liveBillPayStatus === 'Paid' ? 'Full Paid' : `${liveBillPayStatus} (Due ${formatINR(liveBillDue)})`}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={billSubmitting}
+              onClick={() => setShowConfirmBill(false)}
+              className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              Cancel / Edit Bill
+            </button>
+            <button
+              type="button"
+              disabled={billSubmitting}
+              onClick={handleFinalSubmitBill}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-emerald-800 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {billSubmitting ? 'Saving...' : offlineMode ? 'OK — Save to Offline Queue' : `OK — Save Bill (${enrichedBillItems.length} Items)`}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* View All Items inside a Multi-Item Bill */}
+      <Modal
+        open={!!viewItemsBill}
+        onClose={() => setViewItemsBill(null)}
+        size="max-w-3xl"
+        title={`Bill Items — ${viewItemsBill?.bookId} #${viewItemsBill?.serialNo}`}
+        subtitle={viewItemsBill ? `${viewItemsBill.customer} · ${viewItemsBill.branch} · ${viewItemsBill.date}` : ''}
+      >
+        {viewItemsBill && (
+          <div className="space-y-3">
+            <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-100 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2">Parts Number / Description</th>
+                    <th className="px-3 py-2 text-center">Qty</th>
+                    {!isPartsManager && <th className="px-3 py-2 text-right">Rate</th>}
+                    {!isPartsManager && <th className="px-3 py-2 text-right">Total</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {(viewItemsBill.items || []).map((it, idx) => (
+                    <tr key={`${it.sku}-${idx}`}>
+                      <td className="px-3 py-2 font-mono text-[11px] font-bold text-slate-400">{idx + 1}</td>
+                      <td className="px-3 py-2">
+                        <div className="font-mono text-[11px] font-bold text-slate-900">{it.sku}</div>
+                        <div className="text-xs text-slate-700">{it.partName}</div>
+                      </td>
+                      <td className="px-3 py-2 text-center font-bold">{it.qty} pcs</td>
+                      {!isPartsManager && <td className="px-3 py-2 text-right">{formatINR(it.unitRate)}</td>}
+                      {!isPartsManager && <td className="px-3 py-2 text-right font-bold">{formatINR(it.lineTotal)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!isPartsManager && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-2.5 text-xs">
+                <span>Total: <strong>{formatINR(viewItemsBill.totalAmount || viewItemsBill.billedAmount)}</strong></span>
+                <span>Discount: <strong>−{formatINR(viewItemsBill.discountAmount || 0)}</strong></span>
+                <span>Discounted Bill: <strong className="text-emerald-800">{formatINR(viewItemsBill.billedAmount)}</strong></span>
+                <span>Paid: <strong className="text-sky-800">{formatINR(viewItemsBill.paidAmount ?? viewItemsBill.billedAmount)}</strong></span>
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
 
       {/* Edit Bill Modal */}
