@@ -32,7 +32,8 @@ export function NotificationsBell({
     };
   }, [open]);
 
-  const unreadInquiriesCount = inquiries.filter((i) => !(i.readBy || []).includes(userEmail)).length;
+  const unreadInquiries = inquiries.filter((i) => !(i.readBy || []).includes(userEmail));
+  const unreadInquiriesCount = unreadInquiries.length;
   const totalBadge = unreadInquiriesCount + redFlags.length;
 
   return (
@@ -66,7 +67,7 @@ export function NotificationsBell({
               </p>
             </div>
             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-              {inquiries.length + redFlags.length} Total
+              {totalBadge} Unread
             </span>
           </div>
 
@@ -120,13 +121,13 @@ export function NotificationsBell({
               </div>
             )}
 
-            {inquiries.length === 0 && redFlags.length === 0 ? (
+            {unreadInquiries.length === 0 && redFlags.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-slate-500">
-                No notifications or alerts yet.
+                No unread notifications or alerts.
               </div>
             ) : (
-              inquiries.map((inq) => {
-                const isRead = (inq.readBy || []).includes(userEmail);
+              unreadInquiries.map((inq) => {
+                const isRead = false;
                 return (
                   <div
                     key={inq.id}

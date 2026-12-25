@@ -20,7 +20,7 @@ export const UI_TEXT = {
     flagged: 'अलर्ट',
     nav: {
       dashboard: 'मालिक डैशबोर्ड',
-      sales: 'बिक्री, फाइनेंस और बीमा',
+      sales: 'ट्रैक्टर बिक्री',
       parts: '3-ऑफिस पार्ट्स और स्टॉक',
       bills: 'ऑफिस बिलिंग और ट्रांसफर',
       expenses: 'खर्च और नकद',
@@ -59,7 +59,7 @@ export const UI_TEXT = {
     flagged: 'Red Flag',
     nav: {
       dashboard: 'Owner Dashboard',
-      sales: 'Sales, F&I & Insurance',
+      sales: 'Tractor Sales',
       parts: '3-Branch Parts & Stock',
       bills: 'Office Billing & Ledger',
       expenses: 'Expenses & Cash',

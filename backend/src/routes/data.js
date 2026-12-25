@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import {
   Approval,
   AuditLog,
@@ -17,6 +18,8 @@ import {
   ManualBill,
   OldTractorPurchase,
   Part,
+  PartReturn,
+  PartUploadBatch,
   Sale,
   ScrapItem,
   StaffProfile,
@@ -200,6 +203,8 @@ router.get('/bootstrap', async (req, res) => {
       staffProfiles,
       staffUsers,
       salesmenNamesRaw,
+      lastPartUpload,
+      partReturns,
     ] = await Promise.all([
       Branch.find().sort({ id: 1 }),
       isCustomerSupport ? Promise.resolve([]) : Broker.find().sort({ id: 1 }),
@@ -216,13 +221,22 @@ router.get('/bootstrap', async (req, res) => {
       isOwner ? AuditLog.find().sort({ createdAt: -1 }).limit(200) : Promise.resolve([]),
       isOwner ? ChecklistItem.find().sort({ id: 1 }) : Promise.resolve([]),
       isCustomerSupport ? Promise.resolve([]) : OldTractorPurchase.find(bQuery).sort({ createdAt: -1 }),
-      canSeeInquiries ? Inquiry.find().sort({ createdAt: -1 }).limit(60) : Promise.resolve([]),
+      canSeeInquiries
+        ? Inquiry.find(user.role === 'accountant' ? { source: 'accountant' } : {}).sort({ createdAt: -1 }).limit(60)
+        : Promise.resolve([]),
       ['owner', 'manager', 'accountant'].includes(user.role) ? DailyCashSnapshot.find().sort({ createdAt: -1 }).limit(30) : Promise.resolve([]),
       canSeeInstallments ? InstallmentReminder.find(bQuery).sort({ nextInstallmentDate: 1 }) : Promise.resolve([]),
       ['owner', 'manager'].includes(user.role) ? DismissedAlert.find() : Promise.resolve([]),
       canSeeStaffDetails ? StaffProfile.find().sort({ name: 1 }) : Promise.resolve([]),
       canSeeStaffDetails ? User.find({ role: { $ne: 'owner' } }).select('name email role branch phone active') : Promise.resolve([]),
       canSeeInquiries ? StaffProfile.find({ role: 'Salesman', hidden: { $ne: true } }).select('name').sort({ name: 1 }).lean() : Promise.resolve([]),
+      isOwner || isPartsManager
+        ? PartUploadBatch.findOne({ undone: false })
+            .sort({ createdAt: -1 })
+            .select('batchId fileName uploadedBy uploadedByRole targetBranch mode ts insertedCount updatedCount')
+            .lean()
+        : Promise.resolve(null),
+      isCustomerSupport ? Promise.resolve([]) : PartReturn.find(bQuery).sort({ createdAt: -1 }),
     ]);
 
     const dismissedKeys = new Set(
@@ -291,6 +305,8 @@ router.get('/bootstrap', async (req, res) => {
       staffProfiles,
       staffUsers,
       salesmanNames: (salesmenNamesRaw || []).map((s) => s.name).filter(Boolean),
+      lastPartUpload: lastPartUpload || null,
+      partReturns,
       redFlags,
       mtdProfit,
     });
@@ -1198,7 +1214,8 @@ function round2(n) {
 router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-    const mode = req.body?.mode === 'skip' ? 'skip' : 'upsert';
+    const rawMode = String(req.body?.mode || 'upsert').toLowerCase().trim();
+    const mode = ['skip', 'add', 'upsert'].includes(rawMode) ? rawMode : 'upsert';
     const rawTarget = String(req.body?.targetBranch || 'MULTI').toUpperCase().trim();
     const targetBranch = ['HQ', 'B1', 'B2'].includes(rawTarget) ? rawTarget : 'MULTI';
 
@@ -1233,7 +1250,16 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
       const stockHQ = Math.max(0, Math.round(Number(row?.stockHQ || 0) || 0));
       const stockB1 = Math.max(0, Math.round(Number(row?.stockB1 || 0) || 0));
       const stockB2 = Math.max(0, Math.round(Number(row?.stockB2 || 0) || 0));
-      const branchStock = targetBranch === 'HQ' ? stockHQ : targetBranch === 'B1' ? stockB1 : targetBranch === 'B2' ? stockB2 : 0;
+      const hasExplicitBranchStock = row?.branchStock !== undefined && row?.branchStock !== '' && row?.branchStock !== null;
+      const fallbackBranchStock = hasExplicitBranchStock ? Math.max(0, Math.round(Number(row.branchStock || 0) || 0)) : 0;
+      const branchStock =
+        targetBranch === 'HQ'
+          ? (stockHQ > 0 ? stockHQ : fallbackBranchStock)
+          : targetBranch === 'B1'
+          ? (stockB1 > 0 ? stockB1 : fallbackBranchStock)
+          : targetBranch === 'B2'
+          ? (stockB2 > 0 ? stockB2 : fallbackBranchStock)
+          : 0;
       const branchInTransit = Math.max(0, Math.round(Number(row?.inTransit || 0) || 0));
 
       const rawTotalNdp = row?.totalAmountNdp !== undefined && row?.totalAmountNdp !== '' && row?.totalAmountNdp !== null
@@ -1312,15 +1338,16 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
       return res.status(400).json({ error: 'All uploaded rows were invalid (Parts Number & Spare Part Name are required).' });
     }
 
-    const existingDocs = await Part.find({ sku: { $in: cleanItems.map((i) => i.sku) } })
-      .select('sku hsnCode minSellingPrice mrp purchaseCost stock branchDms')
-      .lean();
+    const existingDocs = await Part.find({ sku: { $in: cleanItems.map((i) => i.sku) } }).lean();
     const existingMap = new Map(existingDocs.map((d) => [d.sku, d]));
 
     let inserted = 0;
     let updated = 0;
+    let stockChangedCount = 0;
     let skippedExisting = 0;
     const bulkOps = [];
+    const insertedSkus = [];
+    const previousDocs = [];
 
     for (const item of cleanItems) {
       const existing = existingMap.get(item.sku);
@@ -1330,7 +1357,17 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
           continue;
         }
         updated += 1;
+        const { _id, __v, ...snapshot } = existing;
+        previousDocs.push(snapshot);
         if (targetBranch !== 'MULTI') {
+          const prevBranchStock = Number(existing.stock?.[targetBranch] || 0);
+          const prevBranchTransit = Number(existing.inTransit?.[targetBranch] || 0);
+          const newBranchStock = mode === 'add' ? prevBranchStock + item.branchStock : item.branchStock;
+          const newBranchTransit = mode === 'add' ? prevBranchTransit + item.inTransit : item.inTransit;
+          if (newBranchStock !== prevBranchStock || newBranchTransit !== prevBranchTransit) {
+            stockChangedCount += 1;
+          }
+
           const isMainHqAuthoritative =
             targetBranch === 'HQ' ||
             !(
@@ -1340,21 +1377,27 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
             );
           const finalMrp = isMainHqAuthoritative ? item.mrp : Number(existing.mrp ?? item.mrp);
           const finalNdp = isMainHqAuthoritative ? item.purchaseCost : Number(existing.purchaseCost ?? item.purchaseCost);
-          const branchTotalMrp = targetBranch === 'HQ'
-            ? item.totalAmountMrp
-            : round2(item.branchStock * finalMrp);
-          const branchTotalNdp = targetBranch === 'HQ'
-            ? item.totalAmountNdp
-            : round2(item.branchStock * finalNdp);
+          const branchTotalMrp =
+            mode === 'add'
+              ? round2(newBranchStock * finalMrp)
+              : targetBranch === 'HQ'
+              ? item.totalAmountMrp
+              : round2(newBranchStock * finalMrp);
+          const branchTotalNdp =
+            mode === 'add'
+              ? round2(newBranchStock * finalNdp)
+              : targetBranch === 'HQ'
+              ? item.totalAmountNdp
+              : round2(newBranchStock * finalNdp);
 
           const updateFields = {
             name: item.name,
             category: item.category,
             purchaseCost: finalNdp,
             mrp: finalMrp,
-            [`stock.${targetBranch}`]: item.branchStock,
-            [`ph.${targetBranch}`]: item.branchStock,
-            [`inTransit.${targetBranch}`]: item.inTransit,
+            [`stock.${targetBranch}`]: newBranchStock,
+            [`ph.${targetBranch}`]: newBranchStock,
+            [`inTransit.${targetBranch}`]: newBranchTransit,
             [`branchDms.${targetBranch}`]: {
               branchName: item.branchName,
               branchSapCode: item.branchSapCode,
@@ -1389,6 +1432,15 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
             },
           });
         } else {
+          const prevHQ = Number(existing.stock?.HQ || 0);
+          const prevB1 = Number(existing.stock?.B1 || 0);
+          const prevB2 = Number(existing.stock?.B2 || 0);
+          const newHQ = mode === 'add' ? prevHQ + item.stockHQ : item.stockHQ;
+          const newB1 = mode === 'add' ? prevB1 + item.stockB1 : item.stockB1;
+          const newB2 = mode === 'add' ? prevB2 + item.stockB2 : item.stockB2;
+          if (newHQ !== prevHQ || newB1 !== prevB1 || newB2 !== prevB2) {
+            stockChangedCount += 1;
+          }
           const updateFields = {
             name: item.name,
             category: item.category,
@@ -1396,7 +1448,7 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
             minSellingPrice: item.minSellingPrice,
             mrp: item.mrp,
             highValue: item.highValue,
-            stock: { HQ: item.stockHQ, B1: item.stockB1, B2: item.stockB2 },
+            stock: { HQ: newHQ, B1: newB1, B2: newB2 },
             location: item.location,
             supplier: item.supplier,
           };
@@ -1410,6 +1462,8 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
         }
       } else {
         inserted += 1;
+        stockChangedCount += 1;
+        insertedSkus.push(item.sku);
         const stockObj =
           targetBranch === 'HQ'
             ? { HQ: item.branchStock, B1: 0, B2: 0 }
@@ -1467,21 +1521,110 @@ router.post('/parts/bulk', requireRoles('parts_manager'), async (req, res) => {
       await Part.bulkWrite(bulkOps.slice(i, i + 1000), { ordered: false });
     }
 
+    let uploadBatch = null;
+    if (inserted > 0 || updated > 0) {
+      const batchId = `PUB-${Date.now().toString(36).toUpperCase()}`;
+      const fileName = String(req.body?.fileName || '').trim();
+      const snapshotGzip = zlib.gzipSync(Buffer.from(JSON.stringify({ insertedSkus, previousDocs })));
+      uploadBatch = await PartUploadBatch.create({
+        batchId,
+        fileName,
+        uploadedBy: req.user.name || req.user.role,
+        uploadedByRole: req.user.role,
+        targetBranch,
+        mode,
+        ts: nowTimestamp(),
+        insertedCount: inserted,
+        updatedCount: updated,
+        snapshotGzip,
+        undone: false,
+      });
+
+      // Keep only latest 5 bulk upload snapshots so database stays compact
+      const oldBatches = await PartUploadBatch.find().sort({ createdAt: -1 }).skip(5).select('_id').lean();
+      if (oldBatches.length > 0) {
+        await PartUploadBatch.deleteMany({ _id: { $in: oldBatches.map((b) => b._id) } });
+      }
+    }
+
     await logAudit(req.user, {
       branch: targetBranch === 'MULTI' ? 'HQ' : targetBranch,
       module: 'Parts & Stock',
-      action: `PARTS MANAGER BULK UPLOAD (${targetBranch} · ${mode.toUpperCase()}): Inserted ${inserted}, Updated ${updated}, Duplicates Merged ${duplicatesMerged}, Skipped ${skippedExisting}, Invalid ${skippedInvalid}.`,
+      action: `PARTS MANAGER BULK UPLOAD (${targetBranch} · ${mode.toUpperCase()}): Inserted ${inserted}, Updated ${updated} (${stockChangedCount} stock values changed), Duplicates Merged ${duplicatesMerged}, Skipped ${skippedExisting}, Invalid ${skippedInvalid}.`,
       severity: 'info',
     });
 
     return res.status(201).json({
+      batchId: uploadBatch?.batchId || null,
       targetBranch,
+      mode,
       inserted,
       updated,
+      stockChangedCount,
       duplicatesMerged,
       skippedExisting,
       skippedInvalid,
       totalProcessed: cleanItems.length,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// UNDO Last Bulk Upload — Available to BOTH Parts Manager & Owner (Admin)
+// Restores every modified existing part back to exact pre-upload snapshot and deletes newly inserted mistake rows.
+router.post('/parts/bulk/undo', requireRoles('owner', 'parts_manager'), async (req, res) => {
+  try {
+    const requestedBatchId = String(req.body?.batchId || '').trim();
+    const batch = requestedBatchId
+      ? await PartUploadBatch.findOne({ batchId: requestedBatchId, undone: false })
+      : await PartUploadBatch.findOne({ undone: false }).sort({ createdAt: -1 });
+
+    if (!batch) {
+      return res.status(404).json({ error: 'Undo karne ke liye koi recent Bulk Upload batch nahi mila.' });
+    }
+
+    const rawJson = zlib.gunzipSync(batch.snapshotGzip).toString('utf8');
+    const { insertedSkus = [], previousDocs = [] } = JSON.parse(rawJson);
+
+    if (insertedSkus.length > 0) {
+      for (let i = 0; i < insertedSkus.length; i += 2000) {
+        await Part.deleteMany({ sku: { $in: insertedSkus.slice(i, i + 2000) } });
+      }
+    }
+
+    if (previousDocs.length > 0) {
+      const restoreOps = previousDocs.map((doc) => ({
+        replaceOne: {
+          filter: { sku: doc.sku },
+          replacement: doc,
+          upsert: true,
+        },
+      }));
+      for (let i = 0; i < restoreOps.length; i += 1000) {
+        await Part.bulkWrite(restoreOps.slice(i, i + 1000), { ordered: false });
+      }
+    }
+
+    batch.undone = true;
+    batch.undoneBy = req.user.name || req.user.role;
+    batch.undoneAt = nowTimestamp();
+    await batch.save();
+
+    await logAudit(req.user, {
+      branch: batch.targetBranch === 'MULTI' ? 'HQ' : batch.targetBranch,
+      module: 'Parts & Stock',
+      action: `${req.user.role.toUpperCase()} UNDID BULK UPLOAD ${batch.batchId}${batch.fileName ? ` (${batch.fileName})` : ''} (${batch.targetBranch}): Restored ${previousDocs.length} existing parts & removed ${insertedSkus.length} newly added parts.`,
+      severity: 'warning',
+    });
+
+    return res.json({
+      undone: true,
+      batchId: batch.batchId,
+      fileName: batch.fileName,
+      targetBranch: batch.targetBranch,
+      restoredCount: previousDocs.length,
+      deletedCount: insertedSkus.length,
     });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -1919,6 +2062,26 @@ router.post('/transfers/:id/receive', requireRoles('owner', 'manager', 'storekee
   if (!tr) return res.status(404).json({ error: 'Transfer not found.' });
   if (tr.status !== 'In-Transit') {
     return res.status(400).json({ error: `Transfer ${tr.id} is already ${tr.status}.` });
+  }
+
+  // Internal Control: Sender / sending branch can ONLY view status — ONLY receiving branch can verify receipt!
+  const userBranch = String(req.user.branch || 'HQ').toUpperCase();
+  const isSameSenderUser =
+    tr.requestedBy &&
+    req.user.name &&
+    String(tr.requestedBy).trim().toLowerCase() === String(req.user.name).trim().toLowerCase();
+  if (isSameSenderUser) {
+    return res.status(403).json({
+      error: `Jo transfer bhejega wo verify nahi kar sakta! Isko sirf receiving branch (${tr.toBranch}) verify karega.`,
+    });
+  }
+  const canVerifyAsIncoming =
+    userBranch === tr.toBranch ||
+    (req.user.role === 'owner' && userBranch === 'ALL' && tr.toBranch === 'HQ');
+  if (!canVerifyAsIncoming) {
+    return res.status(403).json({
+      error: `Sirf receiving branch (${tr.toBranch}) hi is transit ko verify kar sakta hai (Aapka branch: ${userBranch}).`,
+    });
   }
 
   const itemLines = getTransferItemLines(tr);
@@ -2953,6 +3116,389 @@ router.delete('/scrap/:id', requireRoles('owner'), async (req, res) => {
     severity: 'warning',
   });
   return res.json({ deletedId: sc.id });
+});
+
+// ================= CUSTOMER PARTS RETURN (Pending Approval -> Accountant Approve -> Stock + Cash/Due Sync) =================
+router.post('/part-returns', requireRoles('owner', 'accountant', 'manager', 'storekeeper', 'parts_manager'), async (req, res) => {
+  try {
+    const f = req.body || {};
+    const branch = hasAllBranchAccess(req.user) ? String(f.branch || 'HQ').toUpperCase() : req.user.branch;
+    const customer = String(f.customer || '').trim();
+    const rawItems = Array.isArray(f.items) ? f.items : [];
+    if (!customer) return res.status(400).json({ error: 'Customer Name daalna zaroori hai.' });
+    if (rawItems.length === 0) return res.status(400).json({ error: 'Kam se kam ek return spare part select karein.' });
+
+    let linkedBill = null;
+    if (f.billId) {
+      linkedBill = await ManualBill.findOne({ id: f.billId });
+      if (!linkedBill) return res.status(404).json({ error: 'Selected Office Bill nahi mila.' });
+      if (!hasAllBranchAccess(req.user) && linkedBill.branch !== req.user.branch) {
+        return res.status(403).json({ error: 'Aap sirf apni branch ke bill par return bana sakte hain.' });
+      }
+      if ((linkedBill.approvalStatus || 'Pending') !== 'Approved') {
+        return res.status(400).json({
+          error: 'Ye bill abhi Accountant se Approve nahi hua hai — pehle bill approve hone dein ya Direct Return chunein.',
+        });
+      }
+    }
+
+    const effectiveBranch = linkedBill ? linkedBill.branch : branch;
+
+    // Validate bill-level returnable quantities so duplicate/over-returns cannot happen
+    const priorReturnedBySku = new Map();
+    const billedBySku = new Map();
+    if (linkedBill) {
+      const billLines = getBillItemLines(linkedBill);
+      for (const bl of billLines) {
+        billedBySku.set(bl.sku, (billedBySku.get(bl.sku) || 0) + Number(bl.qty || 0));
+      }
+      const priorReturns = await PartReturn.find({
+        billId: linkedBill.id,
+        approvalStatus: { $ne: 'Rejected' },
+      }).lean();
+      for (const pr of priorReturns) {
+        for (const it of pr.items || []) {
+          priorReturnedBySku.set(it.sku, (priorReturnedBySku.get(it.sku) || 0) + Number(it.qty || 0));
+        }
+      }
+    }
+
+    const skus = [...new Set(rawItems.map((r) => String(r?.sku || '').toUpperCase().trim()).filter(Boolean))];
+    const partsList = await Part.find({ sku: { $in: skus } }).lean();
+    const partMap = new Map(partsList.map((p) => [p.sku, p]));
+
+    const normalizedItems = [];
+    const reqBySku = new Map();
+    let totalQty = 0;
+    let computedRefund = 0;
+
+    for (const row of rawItems) {
+      const sku = String(row?.sku || '').toUpperCase().trim();
+      const q = Math.floor(Number(row?.qty || 0));
+      if (!sku || q <= 0) {
+        return res.status(400).json({ error: 'Har return item ki quantity kam se kam 1 honi chahiye.' });
+      }
+      const part = partMap.get(sku);
+      if (!part) return res.status(404).json({ error: `Spare part SKU "${sku}" not found.` });
+
+      reqBySku.set(sku, (reqBySku.get(sku) || 0) + q);
+      if (linkedBill) {
+        const maxSold = billedBySku.get(sku) || 0;
+        const alreadyRet = priorReturnedBySku.get(sku) || 0;
+        const totalAttempt = alreadyRet + reqBySku.get(sku);
+        if (totalAttempt > maxSold) {
+          return res.status(400).json({
+            error: `[${sku}] ${part.name} ki sold qty ${maxSold} pcs hai (Already returned/pending: ${alreadyRet}, Requested: ${reqBySku.get(sku)}).`,
+          });
+        }
+      }
+
+      const unitRate =
+        row?.unitRate !== undefined && row?.unitRate !== ''
+          ? Math.max(0, round2(row.unitRate))
+          : Math.max(0, round2(part.mrp || 0));
+      const lineTotal = round2(q * unitRate);
+      const condition = row?.condition === 'Damaged' ? 'Damaged' : 'Good';
+
+      totalQty += q;
+      computedRefund += lineTotal;
+      normalizedItems.push({
+        sku,
+        partName: part.name || sku,
+        qty: q,
+        unitRate,
+        lineTotal,
+        condition,
+      });
+    }
+
+    const refundAmount =
+      f.refundAmount !== undefined && f.refundAmount !== ''
+        ? Math.max(0, round2(f.refundAmount))
+        : round2(computedRefund);
+
+    const count = await PartReturn.countDocuments();
+    const id = `RET-${String(count + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
+
+    const doc = await PartReturn.create({
+      id,
+      date: todayISTDate(),
+      branch: effectiveBranch,
+      billId: linkedBill ? linkedBill.id : '',
+      billRef: linkedBill ? `${linkedBill.bookId} #${linkedBill.serialNo}` : String(f.billRef || '').trim(),
+      customer,
+      phone: String(f.phone || '').trim(),
+      items: normalizedItems,
+      totalQty,
+      refundAmount,
+      dueAdjusted: 0,
+      cashRefunded: 0,
+      cashDrawerImpact: 0,
+      refundMode: String(f.refundMode || 'Cash'),
+      reason: String(f.reason || '').trim() || 'Customer part return',
+      requestedBy: req.user.name || req.user.role,
+      approvalStatus: 'Pending',
+      approvedBy: '',
+      approvedAt: '',
+      stockApplied: false,
+      billAdjusted: false,
+      scrapIds: [],
+    });
+
+    await logAudit(req.user, {
+      branch: effectiveBranch,
+      module: 'Parts Return',
+      action: `Submitted Customer Return ${id} (${effectiveBranch}): ${totalQty} pcs across ${normalizedItems.length} item(s) · Customer: ${customer} · Refund: ${formatINR(refundAmount)} (${doc.refundMode}) — Pending Accountant Approval.`,
+      severity: 'info',
+    });
+
+    return res.status(201).json({ partReturn: doc });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// STRICTLY ACCOUNTANT ONLY: Approve or Reject Customer Part Return (syncs Stock/Scrap + Bill Due + Closing Cash)
+router.patch('/part-returns/:id/approve', requireRoles('accountant'), async (req, res) => {
+  try {
+    const { decision = 'Approved' } = req.body || {};
+    if (!['Approved', 'Rejected'].includes(decision)) {
+      return res.status(400).json({ error: 'Decision must be Approved or Rejected.' });
+    }
+    const ret = await PartReturn.findOne({ id: req.params.id });
+    if (!ret) return res.status(404).json({ error: 'Part return record not found.' });
+
+    let noteDetail = '';
+    if (decision === 'Approved' && !ret.stockApplied) {
+      // 1. Add Good items back to branch stock (+PH), and log Damaged items in ScrapVault
+      const goodBulkOps = [];
+      const createdScrapIds = [];
+      const goodBySku = new Map();
+
+      for (const item of ret.items || []) {
+        if (item.condition === 'Damaged') {
+          const scCount = await ScrapItem.countDocuments();
+          const scId = `SCR-RET-${scCount + 1}-${Date.now().toString().slice(-3)}`;
+          await ScrapItem.create({
+            id: scId,
+            date: todayISTDate(),
+            branch: ret.branch,
+            item: `[Damaged Return] ${item.partName} (${item.sku})`,
+            mistryName: ret.requestedBy || 'Counter Return',
+            customerName: ret.customer,
+            qty: Number(item.qty || 1),
+            weightKg: 0,
+            estValue: 0,
+            status: 'Available',
+            notes: `From Return ${ret.id}${ret.billRef ? ` (${ret.billRef})` : ''} — ${ret.reason || 'Damaged'}`,
+          });
+          createdScrapIds.push(scId);
+        } else {
+          goodBySku.set(item.sku, (goodBySku.get(item.sku) || 0) + Number(item.qty || 0));
+        }
+      }
+
+      for (const [sku, q] of goodBySku.entries()) {
+        goodBulkOps.push({
+          updateOne: {
+            filter: { sku },
+            update: {
+              $inc: {
+                [`stock.${ret.branch}`]: q,
+                [`ph.${ret.branch}`]: q,
+              },
+            },
+          },
+        });
+      }
+      if (goodBulkOps.length > 0) await Part.bulkWrite(goodBulkOps);
+
+      // 2. Reconcile Bill Due & Cash Drawer
+      let cashRefunded = 0;
+      let dueAdjusted = 0;
+      let cashDrawerImpact = 0;
+      let billAdjusted = false;
+
+      if (ret.billId) {
+        const bill = await ManualBill.findOne({ id: ret.billId });
+        if (bill) {
+          const prevBilled = Number(bill.billedAmount || 0);
+          const prevPaid = Number(bill.paidAmount ?? bill.billedAmount ?? 0);
+          const refundTotal = Math.min(prevBilled, Number(ret.refundAmount || 0));
+          const newBilled = Math.max(0, round2(prevBilled - refundTotal));
+          const newPaid = bill.paymentMode === 'Free/Goodwill' ? 0 : Math.min(newBilled, prevPaid);
+
+          cashRefunded = Math.max(0, round2(prevPaid - newPaid));
+          dueAdjusted = Math.max(0, round2(refundTotal - cashRefunded));
+          bill.billedAmount = newBilled;
+          bill.paidAmount = newPaid;
+          bill.paymentStatus = computePaymentStatus(newBilled, newPaid);
+          await bill.save();
+          billAdjusted = true;
+
+          if (bill.stockDeducted && cashRefunded > 0 && bill.paymentMode !== 'Free/Goodwill') {
+            const br = await Branch.findOne({ id: bill.branch });
+            if (br) {
+              br.partsPaidDeducted = Math.max(0, Number(br.partsPaidDeducted || 0) - cashRefunded);
+              await br.save();
+            }
+          }
+
+          // Only subtract from cashOut separately if the original bill was NOT Cash (avoid double subtraction)
+          if (bill.paymentMode !== 'Cash' && ret.refundMode === 'Cash') {
+            cashDrawerImpact = cashRefunded;
+          }
+        }
+      } else {
+        cashRefunded = Number(ret.refundAmount || 0);
+        cashDrawerImpact = ret.refundMode === 'Cash' ? cashRefunded : 0;
+      }
+
+      ret.stockApplied = true;
+      ret.billAdjusted = billAdjusted;
+      ret.cashRefunded = cashRefunded;
+      ret.dueAdjusted = dueAdjusted;
+      ret.cashDrawerImpact = cashDrawerImpact;
+      ret.scrapIds = createdScrapIds;
+      noteDetail = ` Good Stock Restored: ${goodBySku.size} item(s), Scrap: ${createdScrapIds.length}, Cash Refund: ${formatINR(cashRefunded)}, Due Adjusted: ${formatINR(dueAdjusted)}.`;
+    } else if (decision === 'Rejected' && ret.stockApplied) {
+      // Rollback previously approved return cleanly
+      const revBulkOps = [];
+      const goodBySku = new Map();
+      for (const item of ret.items || []) {
+        if (item.condition !== 'Damaged') {
+          goodBySku.set(item.sku, (goodBySku.get(item.sku) || 0) + Number(item.qty || 0));
+        }
+      }
+      for (const [sku, q] of goodBySku.entries()) {
+        revBulkOps.push({
+          updateOne: {
+            filter: { sku },
+            update: {
+              $inc: {
+                [`stock.${ret.branch}`]: -q,
+                [`ph.${ret.branch}`]: -q,
+              },
+            },
+          },
+        });
+      }
+      if (revBulkOps.length > 0) await Part.bulkWrite(revBulkOps);
+      if (Array.isArray(ret.scrapIds) && ret.scrapIds.length > 0) {
+        await ScrapItem.deleteMany({ id: { $in: ret.scrapIds } });
+      }
+      if (ret.billAdjusted && ret.billId) {
+        const bill = await ManualBill.findOne({ id: ret.billId });
+        if (bill) {
+          const restoreTotal = round2(Number(ret.cashRefunded || 0) + Number(ret.dueAdjusted || 0));
+          bill.billedAmount = round2(Number(bill.billedAmount || 0) + restoreTotal);
+          if (bill.paymentMode !== 'Free/Goodwill') {
+            bill.paidAmount = round2(Number(bill.paidAmount || 0) + Number(ret.cashRefunded || 0));
+          }
+          bill.paymentStatus = computePaymentStatus(bill.billedAmount, bill.paidAmount);
+          await bill.save();
+          if (bill.stockDeducted && ret.cashRefunded > 0 && bill.paymentMode !== 'Free/Goodwill') {
+            const br = await Branch.findOne({ id: bill.branch });
+            if (br) {
+              br.partsPaidDeducted = Number(br.partsPaidDeducted || 0) + Number(ret.cashRefunded);
+              await br.save();
+            }
+          }
+        }
+      }
+      ret.stockApplied = false;
+      ret.billAdjusted = false;
+      ret.cashDrawerImpact = 0;
+      ret.scrapIds = [];
+      noteDetail = ' Rolled back stock & refund adjustments.';
+    }
+
+    ret.approvalStatus = decision;
+    ret.approvedBy = req.user.name;
+    ret.approvedAt = nowTimestamp();
+    ret.markModified('scrapIds');
+    await ret.save();
+
+    await recalcBranchClosing(ret.branch);
+
+    await logAudit(req.user, {
+      branch: ret.branch,
+      module: 'Parts Return',
+      action: `Accountant ${decision.toUpperCase()} Part Return ${ret.id} (${ret.customer}, ${formatINR(ret.refundAmount)}).${noteDetail}`,
+      severity: decision === 'Approved' ? 'info' : 'warning',
+    });
+
+    return res.json({ partReturn: ret });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/part-returns/:id', requireRoles('owner', 'accountant'), async (req, res) => {
+  try {
+    const ret = await PartReturn.findOne({ id: req.params.id });
+    if (!ret) return res.status(404).json({ error: 'Part return record not found.' });
+
+    if (ret.stockApplied) {
+      const revBulkOps = [];
+      const goodBySku = new Map();
+      for (const item of ret.items || []) {
+        if (item.condition !== 'Damaged') {
+          goodBySku.set(item.sku, (goodBySku.get(item.sku) || 0) + Number(item.qty || 0));
+        }
+      }
+      for (const [sku, q] of goodBySku.entries()) {
+        revBulkOps.push({
+          updateOne: {
+            filter: { sku },
+            update: {
+              $inc: {
+                [`stock.${ret.branch}`]: -q,
+                [`ph.${ret.branch}`]: -q,
+              },
+            },
+          },
+        });
+      }
+      if (revBulkOps.length > 0) await Part.bulkWrite(revBulkOps);
+      if (Array.isArray(ret.scrapIds) && ret.scrapIds.length > 0) {
+        await ScrapItem.deleteMany({ id: { $in: ret.scrapIds } });
+      }
+      if (ret.billAdjusted && ret.billId) {
+        const bill = await ManualBill.findOne({ id: ret.billId });
+        if (bill) {
+          const restoreTotal = round2(Number(ret.cashRefunded || 0) + Number(ret.dueAdjusted || 0));
+          bill.billedAmount = round2(Number(bill.billedAmount || 0) + restoreTotal);
+          if (bill.paymentMode !== 'Free/Goodwill') {
+            bill.paidAmount = round2(Number(bill.paidAmount || 0) + Number(ret.cashRefunded || 0));
+          }
+          bill.paymentStatus = computePaymentStatus(bill.billedAmount, bill.paidAmount);
+          await bill.save();
+          if (bill.stockDeducted && ret.cashRefunded > 0 && bill.paymentMode !== 'Free/Goodwill') {
+            const br = await Branch.findOne({ id: bill.branch });
+            if (br) {
+              br.partsPaidDeducted = Number(br.partsPaidDeducted || 0) + Number(ret.cashRefunded);
+              await br.save();
+            }
+          }
+        }
+      }
+    }
+
+    await PartReturn.deleteOne({ id: ret.id });
+    await recalcBranchClosing(ret.branch);
+
+    await logAudit(req.user, {
+      branch: ret.branch,
+      module: 'Parts Return',
+      action: `${req.user.role.toUpperCase()} DELETED Part Return ${ret.id} (${ret.customer}, ${formatINR(ret.refundAmount)}).`,
+      severity: 'warning',
+    });
+
+    return res.json({ deletedId: ret.id });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 // ================= FLEET & FUEL (Add/Edit ONLY Admin & Accountant; Litres optional, rest required) =================

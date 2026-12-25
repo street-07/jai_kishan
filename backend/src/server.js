@@ -72,7 +72,7 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Lightweight Gzip compression for JSON payloads (>1 KB) to speed up bootstrap & data loads
 app.use((req, res, next) => {

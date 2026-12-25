@@ -15,6 +15,7 @@ import {
   Phone,
   Recycle,
   Repeat,
+  RotateCcw,
   Search,
   Sparkles,
   Tractor,
@@ -223,6 +224,7 @@ export function OfficeRoleHome({
     installments: 'Next Installment Dates, Messages & Expired Alerts',
     expenses: 'Log Branch Expenses, Receipts & Cash Requests',
     workshop: 'Job Cards, Old-Part Surrender & Scrap Inventory',
+    returns: 'Customer Returned Parts, Stock Restore & Refund Ledger',
     fuel: 'Vehicle Odometer & Fuel Entry',
   };
 
@@ -234,6 +236,7 @@ export function OfficeRoleHome({
     installments: 'bg-rose-100 text-rose-700',
     expenses: 'bg-amber-100 text-amber-700',
     workshop: 'bg-violet-100 text-violet-700',
+    returns: 'bg-sky-100 text-sky-700',
     fuel: 'bg-rose-100 text-rose-700',
   };
 
@@ -333,6 +336,12 @@ export function OfficeRoleHome({
                 >
                   <Wrench className="h-4 w-4" /> Workshop &amp; Scrap
                 </button>
+                <button
+                  onClick={() => onNavigateTab('returns')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/20 px-4 py-2.5 text-xs font-bold text-sky-100 hover:bg-sky-500/30 transition"
+                >
+                  <RotateCcw className="h-4 w-4" /> Return Parts
+                </button>
               </>
             )}
             {role === 'parts_manager' && (
@@ -354,6 +363,12 @@ export function OfficeRoleHome({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition"
                 >
                   <Wrench className="h-4 w-4" /> Workshop &amp; Scrap
+                </button>
+                <button
+                  onClick={() => onNavigateTab('returns')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/20 px-4 py-2.5 text-xs font-bold text-sky-100 hover:bg-sky-500/30 transition"
+                >
+                  <RotateCcw className="h-4 w-4" /> Return Parts
                 </button>
               </>
             )}

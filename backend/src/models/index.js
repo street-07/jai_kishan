@@ -581,6 +581,65 @@ const staffProfileSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const partUploadBatchSchema = new mongoose.Schema(
+  {
+    batchId: { type: String, unique: true, required: true },
+    fileName: { type: String, default: '' },
+    uploadedBy: { type: String, default: '' },
+    uploadedByRole: { type: String, default: '' },
+    targetBranch: { type: String, default: 'MULTI' },
+    mode: { type: String, default: 'upsert' },
+    ts: { type: String, default: '' },
+    insertedCount: { type: Number, default: 0 },
+    updatedCount: { type: Number, default: 0 },
+    snapshotGzip: { type: Buffer, required: true },
+    undone: { type: Boolean, default: false },
+    undoneBy: { type: String, default: '' },
+    undoneAt: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+const partReturnSchema = new mongoose.Schema(
+  {
+    id: { type: String, unique: true, required: true },
+    date: String,
+    branch: String,
+    billId: { type: String, default: '' },
+    billRef: { type: String, default: '' },
+    customer: { type: String, required: true },
+    phone: { type: String, default: '' },
+    items: {
+      type: [
+        {
+          sku: { type: String, required: true },
+          partName: { type: String, default: '' },
+          qty: { type: Number, required: true },
+          unitRate: { type: Number, default: 0 },
+          lineTotal: { type: Number, default: 0 },
+          condition: { type: String, enum: ['Good', 'Damaged'], default: 'Good' },
+        },
+      ],
+      default: [],
+    },
+    totalQty: { type: Number, default: 0 },
+    refundAmount: { type: Number, default: 0 },
+    dueAdjusted: { type: Number, default: 0 },
+    cashRefunded: { type: Number, default: 0 },
+    cashDrawerImpact: { type: Number, default: 0 },
+    refundMode: { type: String, default: 'Cash' },
+    reason: { type: String, default: '' },
+    requestedBy: { type: String, default: '' },
+    approvalStatus: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' },
+    approvedBy: { type: String, default: '' },
+    approvedAt: { type: String, default: '' },
+    stockApplied: { type: Boolean, default: false },
+    billAdjusted: { type: Boolean, default: false },
+    scrapIds: { type: [String], default: [] },
+  },
+  { timestamps: true }
+);
+
 // AES-256-GCM field-level encryption at rest in MongoDB for sensitive PII & contact/KYC fields
 userSchema.plugin(encryptFieldsPlugin, ['phone', 'encryptedPassword']);
 staffProfileSchema.plugin(encryptFieldsPlugin, ['phone']);
@@ -600,6 +659,7 @@ scrapItemSchema.plugin(encryptFieldsPlugin, ['buyerPhone']);
 oldTractorPurchaseSchema.plugin(encryptFieldsPlugin, ['sellerPhone', 'buyerPhone']);
 inquirySchema.plugin(encryptFieldsPlugin, ['phone']);
 installmentReminderSchema.plugin(encryptFieldsPlugin, ['phone']);
+partReturnSchema.plugin(encryptFieldsPlugin, ['phone']);
 
 export const User = mongoose.model('User', userSchema);
 export const Branch = mongoose.model('Branch', branchSchema);
@@ -623,3 +683,5 @@ export const OtpReset = mongoose.model('OtpReset', otpResetSchema);
 export const InstallmentReminder = mongoose.model('InstallmentReminder', installmentReminderSchema);
 export const DismissedAlert = mongoose.model('DismissedAlert', dismissedAlertSchema);
 export const StaffProfile = mongoose.model('StaffProfile', staffProfileSchema);
+export const PartUploadBatch = mongoose.model('PartUploadBatch', partUploadBatchSchema);
+export const PartReturn = mongoose.model('PartReturn', partReturnSchema);

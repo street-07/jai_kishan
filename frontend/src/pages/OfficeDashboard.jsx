@@ -12,6 +12,7 @@ import {
   LogOut,
   Package,
   RefreshCw,
+  RotateCcw,
   Send,
   Tractor,
   Users,
@@ -39,11 +40,12 @@ import { consumePendingSavePrompt } from '../utils/credentialStore';
 import { useSwipeBack } from '../utils/useSwipeBack';
 
 // Manager gets Installment Expiry & Staff Detail below Bills (no Fuel). Parts Manager has NO Expenses/Cash/Amounts!
+// All office operational roles get dedicated Return Parts tab right next to Workshop & Scrap.
 const ROLE_TABS = {
-  manager: ['home', 'sales', 'parts', 'bills', 'installments', 'staff-details', 'expenses', 'workshop'],
-  accountant: ['home', 'sales', 'parts', 'bills', 'expenses', 'workshop', 'fuel', 'send-enquiry'],
-  storekeeper: ['home', 'parts', 'bills', 'expenses', 'workshop'],
-  parts_manager: ['home', 'parts', 'bills', 'workshop'],
+  manager: ['home', 'sales', 'parts', 'bills', 'installments', 'staff-details', 'expenses', 'workshop', 'returns'],
+  accountant: ['home', 'sales', 'parts', 'bills', 'expenses', 'workshop', 'returns', 'fuel', 'send-enquiry'],
+  storekeeper: ['home', 'parts', 'bills', 'expenses', 'workshop', 'returns'],
+  parts_manager: ['home', 'parts', 'bills', 'workshop', 'returns'],
   customer_support: ['home', 'notifications', 'installments'],
   mechanic: ['home', 'workshop', 'fuel', 'expenses'],
 };
@@ -149,8 +151,8 @@ export function OfficeDashboard({ user, onLogout }) {
     { id: 'staff-details', label: lang === 'hinglish' ? 'स्टाफ विवरण' : 'Staff Detail', icon: Users },
     { id: 'expenses', label: t.nav.expenses, icon: Banknote },
     { id: 'workshop', label: t.nav.workshop, icon: Wrench },
+    { id: 'returns', label: lang === 'hinglish' ? 'पार्ट्स वापसी' : 'Return Parts', icon: RotateCcw },
     { id: 'fuel', label: t.nav.fuel, icon: Fuel },
-    { id: 'send-enquiry', label: lang === 'hinglish' ? 'पूछताछ भेजें' : 'Send Enquiry', icon: Send },
   ].filter((item) => allowedTabs.includes(item.id));
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -160,7 +162,7 @@ export function OfficeDashboard({ user, onLogout }) {
   const expiredInstallmentsCount = (data.installmentReminders || []).filter(
     (r) => r.status !== 'Cleared' && r.nextInstallmentDate <= todayStr
   ).length;
-  const inTransitCount = data.transfers.filter((tr) => tr.status === 'In-Transit' && (branchScope === 'ALL' || tr.to === branchScope)).length;
+  const inTransitCount = data.transfers.filter((tr) => tr.status === 'In-Transit' && (branchScope === 'ALL' || tr.toBranch === branchScope)).length;
   const pendingBillsCount = user?.role === 'accountant'
     ? data.manualBills.filter(
         (b) =>
@@ -170,6 +172,9 @@ export function OfficeDashboard({ user, onLogout }) {
     : 0;
   const pendingExpensesCount = user?.role === 'accountant'
     ? data.expenses.filter((e) => e.status === 'Pending').length
+    : 0;
+  const pendingReturnsCount = user?.role === 'accountant'
+    ? (data.partReturns || []).filter((r) => r.approvalStatus === 'Pending').length
     : 0;
   const pendingInstallmentApprovalsCount = user?.role === 'accountant'
     ? data.sales.reduce((sum, s) => sum + (s.payments || []).filter((p) => p.approvalStatus === 'Pending').length, 0)
@@ -205,7 +210,7 @@ export function OfficeDashboard({ user, onLogout }) {
           <div className="flex flex-wrap items-center gap-2">
             {/* Sync & Utility Controls */}
             <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-1.5 py-1 dark:border-slate-700 dark:bg-slate-800/60">
-              {['manager', 'accountant', 'customer_support'].includes(user?.role) && (
+              {['manager', 'customer_support'].includes(user?.role) && (
                 <NotificationsBell
                   inquiries={data.inquiries || []}
                   redFlags={user?.role === 'manager' ? data.redFlags || [] : []}
@@ -225,6 +230,21 @@ export function OfficeDashboard({ user, onLogout }) {
                   }
                   onOpenAlertTab={(tabId) => setActiveTab(tabId)}
                 />
+              )}
+              {user?.role === 'accountant' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('send-enquiry')}
+                  title="Send Enquiry to Customer Support"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                    activeTab === 'send-enquiry'
+                      ? 'border-sky-600 bg-sky-700 text-white shadow-xs'
+                      : 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-950/60 dark:text-sky-300'
+                  }`}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{lang === 'hinglish' ? 'पूछताछ भेजें' : 'Send Enquiry'}</span>
+                </button>
               )}
               <ThemeToggle />
               <button
@@ -282,6 +302,8 @@ export function OfficeDashboard({ user, onLogout }) {
                   ? pendingBillsCount
                   : item.id === 'expenses'
                   ? pendingExpensesCount
+                  : item.id === 'returns'
+                  ? pendingReturnsCount
                   : 0;
               return (
                 <button
@@ -368,8 +390,21 @@ export function OfficeDashboard({ user, onLogout }) {
           <PartsView
             t={t}
             role={user.role}
+            userBranch={user?.branch || branchScope}
+            userName={user?.name}
             parts={data.parts}
             transfers={data.transfers}
+            lastPartUpload={data.lastPartUpload}
+            onUndoBulkUpload={
+              user?.role === 'parts_manager'
+                ? (batch) =>
+                    handleAction(
+                      () => apiFetch('/api/parts/bulk/undo', { method: 'POST', portal: 'office', body: batch }),
+                      (res) =>
+                        `Bulk upload undone! Restored ${res?.restoredCount || 0} existing parts & removed ${res?.deletedCount || 0} new parts.`
+                    )
+                : undefined
+            }
             onDispatchTransfer={(form) => {
               const isBatch = Array.isArray(form?.items);
               const skipConfirm = Boolean(form?._alreadyConfirmed);
@@ -405,8 +440,15 @@ export function OfficeDashboard({ user, onLogout }) {
                 ? (payload) =>
                     handleAction(
                       () => apiFetch('/api/parts/bulk', { method: 'POST', portal: 'office', body: payload }),
-                      (res) =>
-                        `Bulk upload (${res?.targetBranch || 'Stock'}): ${res?.inserted || 0} added, ${res?.updated || 0} updated${res?.duplicatesMerged ? `, ${res.duplicatesMerged} duplicates merged` : ''}!`
+                      (res) => {
+                        const changed = Number(res?.stockChangedCount || 0);
+                        const ins = Number(res?.inserted || 0);
+                        const upd = Number(res?.updated || 0);
+                        if (ins === 0 && changed === 0 && upd > 0) {
+                          return `Bulk upload (${res?.targetBranch || 'Stock'}): ${upd} parts checked — stock numbers pehle se same hain (0 changed).`;
+                        }
+                        return `Bulk upload (${res?.targetBranch || 'Stock'}): ${ins} new added, ${changed} stock changed (${upd} matched)!`;
+                      }
                     )
                 : undefined
             }
@@ -424,6 +466,7 @@ export function OfficeDashboard({ user, onLogout }) {
             branchFilter={branchScope}
             branches={data.branches}
             expenses={data.expenses}
+            partReturns={data.partReturns || []}
             billBooks={data.billBooks}
             manualBills={data.manualBills}
             parts={data.parts}
@@ -492,7 +535,7 @@ export function OfficeDashboard({ user, onLogout }) {
           />
         )}
 
-        {activeTab === 'workshop' && allowedTabs.includes('workshop') && (
+        {(activeTab === 'workshop' || activeTab === 'returns') && allowedTabs.includes(activeTab) && (
           <WorkshopView
             t={t}
             role={user.role}
@@ -500,12 +543,19 @@ export function OfficeDashboard({ user, onLogout }) {
             branches={data.branches}
             jobCards={data.jobCards}
             scrapVault={data.scrapVault}
+            partReturns={data.partReturns || []}
+            manualBills={data.manualBills || []}
+            parts={data.parts || []}
+            returnsMode={activeTab === 'returns' ? 'only' : 'workshop'}
             onResolveOldPart={(id, statusText) => handleAction(() => apiFetch(`/api/job-cards/${id}/surrender`, { method: 'POST', portal: 'office', body: { statusText } }), `Old part logged: ${statusText}`)}
             onAttemptCloseJob={(id) => handleAction(() => apiFetch(`/api/job-cards/${id}/close`, { method: 'POST', portal: 'office' }), `Job Card ${id} closed!`)}
             onEditJobCard={(id, form) => handleAction(() => apiFetch(`/api/job-cards/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Job Card updated & logged in Audit Log!')}
             onAddScrap={(form) => handleAction(() => apiFetch('/api/scrap', { method: 'POST', portal: 'office', body: form }), 'Scrap item added for branch!')}
             onUpdateScrap={(id, form) => handleAction(() => apiFetch(`/api/scrap/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Scrap price & status updated!')}
             onSellScrap={(id, form) => handleAction(() => apiFetch(`/api/scrap/${id}/sell`, { method: 'POST', portal: 'office', body: form }), 'Scrap sold & buyer earning recorded!')}
+            onAddPartReturn={(form) => handleAction(() => apiFetch('/api/part-returns', { method: 'POST', portal: 'office', body: form }), 'Part return submitted for Accountant approval!')}
+            onApprovePartReturn={(id, decision) => handleAction(() => apiFetch(`/api/part-returns/${id}/approve`, { method: 'PATCH', portal: 'office', body: { decision } }), `Part return ${decision.toLowerCase()} by Accountant!`)}
+            onDeletePartReturn={user?.role === 'accountant' ? (id) => handleAction(() => apiFetch(`/api/part-returns/${id}`, { method: 'DELETE', portal: 'office' }), 'Part return record deleted!') : undefined}
           />
         )}
 

@@ -29,6 +29,7 @@ export function BillsView({
   branchFilter,
   branches = [],
   expenses = [],
+  partReturns = [],
   billBooks,
   manualBills,
   parts,
@@ -261,9 +262,13 @@ export function BillsView({
   const digitalCollectedFromBills = branchScopedBills
     .filter((b) => b.paymentMode !== 'Cash' && b.paymentMode !== 'Free/Goodwill')
     .reduce((sum, b) => sum + Number(b.paidAmount ?? b.billedAmount ?? 0), 0);
-  const approvedCashExpenses = expenses
-    .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved')
-    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const approvedPartCashRefunds = partReturns
+    .filter((r) => (activeBranch === 'ALL' || r.branch === activeBranch) && r.approvalStatus === 'Approved' && Number(r.cashDrawerImpact || 0) > 0)
+    .reduce((sum, r) => sum + Number(r.cashDrawerImpact || 0), 0);
+  const approvedCashExpenses =
+    expenses
+      .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved')
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0) + approvedPartCashRefunds;
   const liveClosingAmount = Math.max(0, openingAmount + cashCollectedFromBills - approvedCashExpenses);
   const savedClosingTotal = selectedBranchesList.reduce((sum, b) => sum + Number(b.closingCash || 0), 0);
   const closingAmount = liveClosingAmount || savedClosingTotal;
@@ -638,9 +643,13 @@ export function BillsView({
             const bCashIn = manualBills
               .filter((m) => m.branch === b.id && m.paymentMode === 'Cash')
               .reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
-            const bExpOut = expenses
-              .filter((e) => e.branch === b.id && e.status === 'Approved')
-              .reduce((s, e) => s + Number(e.amount || 0), 0);
+            const bExpOut =
+              expenses
+                .filter((e) => e.branch === b.id && e.status === 'Approved')
+                .reduce((s, e) => s + Number(e.amount || 0), 0) +
+              partReturns
+                .filter((r) => r.branch === b.id && r.approvalStatus === 'Approved' && Number(r.cashDrawerImpact || 0) > 0)
+                .reduce((s, r) => s + Number(r.cashDrawerImpact || 0), 0);
             const bClosing = Math.max(0, Number(b.openingCash || 0) + bCashIn - bExpOut);
             return (
               <div key={b.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs">

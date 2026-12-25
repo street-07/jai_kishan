@@ -153,13 +153,30 @@ function describeMutation(method, path, body) {
     if (body?.category) lines.push(`Category: ${body.category}`);
     if (body?.amount !== undefined) lines.push(`Amount: ₹${Number(body.amount).toLocaleString('en-IN')}`);
     if (body?.note) lines.push(`Note: ${body.note}`);
+  } else if (path === '/api/parts/bulk/undo') {
+    title = 'Confirm Undo Last Bulk Upload';
+    if (body?.fileName) lines.push(`Uploaded File: ${body.fileName}`);
+    if (body?.targetBranch) lines.push(`Office / Branch: ${body.targetBranch}`);
+    lines.push(`Restore Previous Existing Parts: ${Number(body?.updatedCount || 0).toLocaleString('en-IN')}`);
+    lines.push(`Remove Newly Inserted Parts: ${Number(body?.insertedCount || 0).toLocaleString('en-IN')}`);
+    lines.push('Pehle wala stock bilkul waise hi wapas aa jayega (no change to prior stock).');
+    return { title, summaryLines: lines, tone: 'danger' };
   } else if (path === '/api/parts/bulk') {
     title = 'Confirm Bulk Upload Spare Parts (Excel / CSV)';
     const count = Array.isArray(body?.items) ? body.items.length : 0;
     const brMap = { HQ: 'Main HQ (Hazaribagh)', B1: 'Branch 1 (Barkagaon)', B2: 'Branch 2 (Chatra)', MULTI: 'All 3 Offices (Multi-Branch)' };
+    if (body?.fileName) lines.push(`File: ${body.fileName}`);
     lines.push(`Target Office: ${brMap[body?.targetBranch] || body?.targetBranch || 'Main HQ (Hazaribagh)'}`);
     lines.push(`Parts to Upload: ${count.toLocaleString('en-IN')}`);
-    lines.push(`Mode: ${body?.mode === 'skip' ? 'Add New Only (Skip Existing)' : 'Merge Branch Stock + Add New'}`);
+    lines.push(
+      `Mode: ${
+        body?.mode === 'skip'
+          ? 'Add New Only (Skip Existing)'
+          : body?.mode === 'add'
+          ? 'Add (+) Excel Qty to Existing Branch Stock'
+          : 'Set / Replace Selected Branch Stock + Add New'
+      }`
+    );
   } else if (path.includes('/receive-transit')) {
     title = body?.addToStock === false ? 'Confirm Clear Company In-Transit' : 'Confirm Receive Company In-Transit Stock';
     lines.push(`Branch: ${body?.branch || 'HQ'} · Qty: ${body?.qtyReceived || 0} pcs`);
@@ -246,6 +263,16 @@ function describeMutation(method, path, body) {
     title = isDelete ? 'Confirm Delete Fuel Log' : 'Confirm Save Fuel Entry';
     if (body?.vehicle) lines.push(`Vehicle: ${body.vehicle}`);
     if (body?.amount !== undefined) lines.push(`Cost: ₹${Number(body.amount).toLocaleString('en-IN')}`);
+  } else if (path.startsWith('/api/part-returns') && path.endsWith('/approve')) {
+    title = 'Confirm Accountant Return Approval';
+    lines.push(`Decision: ${body?.decision || 'Approved'} Customer Part Return`);
+    lines.push('Approve hone par Good stock wapas add hoga aur Bill Due / Closing Cash update hoga.');
+  } else if (path.startsWith('/api/part-returns')) {
+    title = isDelete ? 'Confirm Delete Customer Part Return' : 'Confirm Customer Part Return';
+    if (body?.customer) lines.push(`Customer: ${body.customer}`);
+    if (body?.billRef) lines.push(`Linked Bill: ${body.billRef}`);
+    if (Array.isArray(body?.items)) lines.push(`Items: ${body.items.length} part(s)`);
+    if (body?.refundAmount !== undefined) lines.push(`Refund Amount: ₹${Number(body.refundAmount).toLocaleString('en-IN')} (${body?.refundMode || 'Cash'})`);
   } else if (path.startsWith('/api/scrap') || path.startsWith('/api/job-cards')) {
     title = isDelete ? 'Confirm Delete Workshop / Scrap' : 'Confirm Save Workshop / Scrap Changes';
     if (body?.item) lines.push(`Scrap Item: ${body.item}`);

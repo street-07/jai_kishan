@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Package,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Tractor,
   Users,
@@ -111,7 +112,10 @@ export function OwnerDashboard({ user, onLogout }) {
       const cashBills = data.manualBills
         .filter((m) => m.branch === b.id && m.paymentMode === 'Cash')
         .reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
-      out[b.id] = Math.max(0, b.openingCash - approvedExp + cashBills);
+      const partCashRefunds = (data.partReturns || [])
+        .filter((r) => r.branch === b.id && r.approvalStatus === 'Approved' && Number(r.cashDrawerImpact || 0) > 0)
+        .reduce((s, r) => s + Number(r.cashDrawerImpact || 0), 0);
+      out[b.id] = Math.max(0, b.openingCash - approvedExp - partCashRefunds + cashBills);
     });
     return out;
   }, [data]);
@@ -185,6 +189,7 @@ export function OwnerDashboard({ user, onLogout }) {
       group: lang === 'hinglish' ? 'वर्कशॉप और वाहन' : 'Workshop & Fleet',
       items: [
         { id: 'workshop', label: t.nav.workshop, icon: Wrench },
+        { id: 'returns', label: lang === 'hinglish' ? 'पार्ट्स वापसी' : 'Return Parts', icon: RotateCcw },
         { id: 'fuel', label: t.nav.fuel, icon: Fuel },
       ],
     },
@@ -206,6 +211,7 @@ export function OwnerDashboard({ user, onLogout }) {
   const inTransitCount = data.transfers.filter((tr) => tr.status === 'In-Transit').length;
   const pendingBillsCount = data.manualBills.filter((b) => (b.approvalStatus || 'Approved') === 'Pending').length;
   const pendingExpensesCount = data.expenses.filter((e) => e.status === 'Pending').length;
+  const pendingReturnsCount = (data.partReturns || []).filter((r) => r.approvalStatus === 'Pending').length;
 
   const pendingApprovalsAll = data.approvals.filter((a) => a.status === 'Pending');
   const flashSummary = {
@@ -329,6 +335,8 @@ export function OwnerDashboard({ user, onLogout }) {
                       ? pendingBillsCount
                       : item.id === 'expenses'
                       ? pendingExpensesCount
+                      : item.id === 'returns'
+                      ? pendingReturnsCount
                       : 0;
                   const badgeTone =
                     item.id === 'dashboard' || item.id === 'installments' ? 'red' : 'amber';
@@ -423,8 +431,18 @@ export function OwnerDashboard({ user, onLogout }) {
             <PartsView
               t={t}
               role="owner"
+              userBranch={user?.branch || 'ALL'}
+              userName={user?.name}
               parts={data.parts}
               transfers={data.transfers}
+              lastPartUpload={data.lastPartUpload}
+              onUndoBulkUpload={(batch) =>
+                handleAction(
+                  () => apiFetch('/api/parts/bulk/undo', { method: 'POST', portal: 'owner', body: batch }),
+                  (res) =>
+                    `Bulk upload undone! Restored ${res?.restoredCount || 0} existing parts & removed ${res?.deletedCount || 0} new parts.`
+                )
+              }
               onDispatchTransfer={(form) => {
                 const isBatch = Array.isArray(form?.items);
                 const skipConfirm = Boolean(form?._alreadyConfirmed);
@@ -468,6 +486,7 @@ export function OwnerDashboard({ user, onLogout }) {
               branchFilter={branchFilter}
               branches={data.branches}
               expenses={data.expenses}
+              partReturns={data.partReturns || []}
               billBooks={data.billBooks}
               manualBills={data.manualBills}
               parts={data.parts}
@@ -529,7 +548,7 @@ export function OwnerDashboard({ user, onLogout }) {
               onDeleteExpense={(id) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'DELETE', portal: 'owner' }), 'Expense deleted & logged in Audit Trail!')}
             />
           )}
-          {activeTab === 'workshop' && (
+          {(activeTab === 'workshop' || activeTab === 'returns') && (
             <WorkshopView
               t={t}
               role="owner"
@@ -537,6 +556,10 @@ export function OwnerDashboard({ user, onLogout }) {
               branches={data.branches}
               jobCards={data.jobCards}
               scrapVault={data.scrapVault}
+              partReturns={data.partReturns || []}
+              manualBills={data.manualBills || []}
+              parts={data.parts || []}
+              returnsMode={activeTab === 'returns' ? 'only' : 'workshop'}
               onResolveOldPart={(id, statusText) => handleAction(() => apiFetch(`/api/job-cards/${id}/surrender`, { method: 'POST', portal: 'owner', body: { statusText } }), `Old part logged: ${statusText}`)}
               onAttemptCloseJob={(id) => handleAction(() => apiFetch(`/api/job-cards/${id}/close`, { method: 'POST', portal: 'owner' }), `Job Card ${id} closed!`)}
               onEditJobCard={(id, form) => handleAction(() => apiFetch(`/api/job-cards/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Job Card updated & logged in Audit Log!')}
@@ -545,6 +568,8 @@ export function OwnerDashboard({ user, onLogout }) {
               onUpdateScrap={(id, form) => handleAction(() => apiFetch(`/api/scrap/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Scrap price & status updated!')}
               onSellScrap={(id, form) => handleAction(() => apiFetch(`/api/scrap/${id}/sell`, { method: 'POST', portal: 'owner', body: form }), 'Scrap sold & buyer earning recorded!')}
               onDeleteScrap={(id) => handleAction(() => apiFetch(`/api/scrap/${id}`, { method: 'DELETE', portal: 'owner' }), 'Scrap item deleted!')}
+              onAddPartReturn={(form) => handleAction(() => apiFetch('/api/part-returns', { method: 'POST', portal: 'owner', body: form }), 'Part return submitted for Accountant approval!')}
+              onDeletePartReturn={(id) => handleAction(() => apiFetch(`/api/part-returns/${id}`, { method: 'DELETE', portal: 'owner' }), 'Part return record deleted!')}
             />
           )}
           {activeTab === 'fuel' && (

@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   PackageCheck,
   Plus,
+  RotateCcw,
   Search,
   Shuffle,
   Trash2,
@@ -30,12 +31,16 @@ const BRANCH_NAMES = {
 export function PartsView({
   t,
   role,
+  userBranch = 'HQ',
+  userName = '',
   parts,
   transfers,
+  lastPartUpload,
   onDispatchTransfer,
   onReceiveTransfer,
   onAddPart,
   onBulkImportParts,
+  onUndoBulkUpload,
   onReceiveCompanyTransit,
   onEditPart,
   onDeletePart,
@@ -51,7 +56,7 @@ export function PartsView({
   const [dispatchError, setDispatchError] = useState('');
   const [showAddPart, setShowAddPart] = useState(false);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
-  const [bulkMode, setBulkMode] = useState('upsert');
+  const [bulkMode, setBulkMode] = useState('add');
   const [bulkTargetBranch, setBulkTargetBranch] = useState('AUTO');
   const [bulkFileName, setBulkFileName] = useState('');
   const [bulkFileObj, setBulkFileObj] = useState(null);
@@ -106,6 +111,17 @@ export function PartsView({
   const canEditPart = ['owner', 'parts_manager'].includes(role);
   const canDeleteParts = ['owner', 'parts_manager'].includes(role);
 
+  const canVerifyTransfer = (tr) => {
+    if (!tr || tr.status !== 'In-Transit') return false;
+    if (tr.requestedBy && userName && tr.requestedBy.trim().toLowerCase() === userName.trim().toLowerCase()) {
+      return false;
+    }
+    const uBr = String(userBranch || 'HQ').toUpperCase();
+    if (uBr === tr.toBranch) return true;
+    if (isOwner && uBr === 'ALL' && tr.toBranch === 'HQ') return true;
+    return false;
+  };
+
   const filteredParts = useMemo(() => {
     const q = partSearch.toLowerCase().trim();
     const list = parts.filter((p) => {
@@ -119,6 +135,9 @@ export function PartsView({
       if (stockFilter === 'HQ_LOW' && hq > 2) return false;
       if (stockFilter === 'B1_LOW' && b1 > 2) return false;
       if (stockFilter === 'B2_LOW' && b2 > 2) return false;
+      if (stockFilter === 'HQ_POS' && hq <= 0) return false;
+      if (stockFilter === 'B1_POS' && b1 <= 0) return false;
+      if (stockFilter === 'B2_POS' && b2 <= 0) return false;
       if (!q) return true;
       return `${p.sku} ${p.hsnCode || ''} ${p.name} ${p.category}`.toLowerCase().includes(q);
     });
@@ -131,6 +150,9 @@ export function PartsView({
         if (stockFilter === 'IN_TRANSIT') {
           return -(Number(p.inTransit?.HQ || 0) + Number(p.inTransit?.B1 || 0) + Number(p.inTransit?.B2 || 0));
         }
+        if (stockFilter === 'HQ_POS') return -hq;
+        if (stockFilter === 'B1_POS') return -b1;
+        if (stockFilter === 'B2_POS') return -b2;
         if (stockFilter === 'HQ_LOW') return hq;
         if (stockFilter === 'B1_LOW') return b1;
         if (stockFilter === 'B2_LOW') return b2;
@@ -186,9 +208,14 @@ export function PartsView({
   const partLookup = useMemo(() => new Map(parts.map((p) => [p.sku, p])), [parts]);
 
   const openDispatchModal = () => {
-    const firstWithStock = parts.find((p) => Number(p.stock?.[tForm.fromBranch] ?? 0) > 0) || parts[0];
+    const uBr = String(userBranch || 'HQ').toUpperCase();
+    const defaultFrom = ['HQ', 'B1', 'B2'].includes(uBr) ? uBr : 'HQ';
+    const defaultTo = defaultFrom === 'HQ' ? 'B1' : 'HQ';
+    const firstWithStock = parts.find((p) => Number(p.stock?.[defaultFrom] ?? 0) > 0) || parts[0];
     setTForm((prev) => ({
       ...prev,
+      fromBranch: defaultFrom,
+      toBranch: defaultTo,
       sku: firstWithStock?.sku || '',
       qty: 1,
     }));
@@ -445,6 +472,7 @@ export function PartsView({
   };
 
   const resetBulkState = () => {
+    setBulkMode('add');
     setBulkTargetBranch('AUTO');
     setBulkFileName('');
     setBulkFileObj(null);
@@ -491,6 +519,7 @@ export function PartsView({
         items: bulkParsed.validItems,
         mode: bulkMode,
         targetBranch: effectiveBranch,
+        fileName: bulkFileName,
       });
       if (ok !== false) {
         setShowBulkUpload(false);
@@ -570,6 +599,40 @@ export function PartsView({
       />
 
       {/* Sub-Tab Switcher: Stock Matrix vs Inter-Branch Transfers */}
+      {(isOwner || isPartsManager) && lastPartUpload && onUndoBulkUpload && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-3 text-xs text-amber-950">
+          <div className="space-y-0.5">
+            <div className="font-extrabold">
+              Recent Bulk Upload ({lastPartUpload.targetBranch}):{' '}
+              <span className="text-slate-900">{lastPartUpload.fileName || lastPartUpload.batchId}</span>
+            </div>
+            <div className="text-[11px] text-amber-900">
+              <strong>{lastPartUpload.updatedCount}</strong> existing parts updated ·{' '}
+              <strong>{lastPartUpload.insertedCount}</strong> new parts added · Uploaded by{' '}
+              <strong>{lastPartUpload.uploadedBy}</strong> ({lastPartUpload.ts})
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {['HQ', 'B1', 'B2'].includes(lastPartUpload.targetBranch) && (
+              <button
+                type="button"
+                onClick={() => setStockFilter(`${lastPartUpload.targetBranch}_POS`)}
+                className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+              >
+                Show {lastPartUpload.targetBranch} Stock Only
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onUndoBulkUpload(lastPartUpload)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Undo Wrong Upload (Restore Previous Stock)
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
         <button
           type="button"
@@ -659,6 +722,9 @@ export function PartsView({
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
               >
                 <option value="ALL">All Parts ({parts.length})</option>
+                <option value="HQ_POS">Main HQ Stock (&gt; 0)</option>
+                <option value="B1_POS">Branch 1 (Barkagaon) Stock (&gt; 0)</option>
+                <option value="B2_POS">Branch 2 (Chatra) Stock (&gt; 0)</option>
                 <option value="TOTAL_LOW">Total Stock Low (HQ+B1+B2 ≤ 2)</option>
                 <option value="ZERO">Out of Stock (Total = 0)</option>
                 <option value="IN_TRANSIT">Company In-Transit (&gt; 0) [{companyTransitCount}]</option>
@@ -880,12 +946,21 @@ export function PartsView({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {tr.status === 'In-Transit' && (
-                        <button
-                          onClick={() => openReceive(tr)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                        >
-                          <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
-                        </button>
+                        canVerifyTransfer(tr) ? (
+                          <button
+                            onClick={() => openReceive(tr)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                          >
+                            <PackageCheck className="h-4 w-4" /> Verify Receipt ({tr.fromBranch} → {tr.toBranch})
+                          </button>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-800"
+                            title={`Jo bhejega wo verify nahi kar sakta — sirf ${tr.toBranch} branch verify karega`}
+                          >
+                            Pending Verification at {tr.toBranch}
+                          </span>
+                        )
                       )}
                       {canDeleteParts && (
                         <div className="border-l border-slate-200 pl-2">
@@ -1729,8 +1804,26 @@ export function PartsView({
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${bulkMode === 'upsert' ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${bulkMode === 'add' ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500/40' : 'border-slate-200'}`}>
+                <input
+                  type="radio"
+                  name="bulkMode"
+                  checked={bulkMode === 'add'}
+                  onChange={() => setBulkMode('add')}
+                  className="mt-0.5"
+                />
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-slate-900">
+                    <span>Naya Stock Add Karein (+)</span>
+                    <Badge tone="green">Daily Use</Badge>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-600">
+                    Company se naya stock aaya hai: purane parts me quantity <strong>PLUS (+)</strong> hogi aur naye parts automatically add ho jayenge.
+                  </div>
+                </div>
+              </label>
+              <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${bulkMode === 'upsert' ? 'border-amber-500 bg-amber-50/80 ring-1 ring-amber-500/40' : 'border-slate-200'}`}>
                 <input
                   type="radio"
                   name="bulkMode"
@@ -1739,21 +1832,10 @@ export function PartsView({
                   className="mt-0.5"
                 />
                 <div>
-                  <div className="font-bold text-slate-900">Merge Branch Stock + Add New</div>
-                  <div className="text-[11px] text-slate-500">Sirf selected branch ka stock update karega, baaki branches safe rahengi.</div>
-                </div>
-              </label>
-              <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs ${bulkMode === 'skip' ? 'border-emerald-500 bg-emerald-50/70' : 'border-slate-200'}`}>
-                <input
-                  type="radio"
-                  name="bulkMode"
-                  checked={bulkMode === 'skip'}
-                  onChange={() => setBulkMode('skip')}
-                  className="mt-0.5"
-                />
-                <div>
-                  <div className="font-bold text-slate-900">Add New Only (Skip Existing)</div>
-                  <div className="text-[11px] text-slate-500">Sirf jo Part No software me nahi hai wahi add honge.</div>
+                  <div className="font-bold text-slate-900">Full Branch Stock Reset (Overwrite)</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    Sirf tab chunein jab branch ka poora purana stock hata kar Excel se naya total stock set karna ho.
+                  </div>
                 </div>
               </label>
             </div>

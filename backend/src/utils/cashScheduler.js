@@ -1,22 +1,25 @@
-import { AuditLog, Branch, DailyCashSnapshot, Expense, ManualBill } from '../models/index.js';
+import { AuditLog, Branch, DailyCashSnapshot, Expense, ManualBill, PartReturn } from '../models/index.js';
 import { formatINR, getISTParts, nowTimestamp, todayISTDate } from './fraudEngine.js';
 
 function todayDateStr() {
   return todayISTDate();
 }
 
-// Live recalculation for a single branch whenever bills/expenses change
+// Live recalculation for a single branch whenever bills/expenses/part-returns change
 export async function recalcBranchClosing(branchId) {
   const b = await Branch.findOne({ id: branchId });
   if (!b) return null;
 
-  const [cashBills, approvedExps] = await Promise.all([
+  const [cashBills, approvedExps, approvedPartReturns] = await Promise.all([
     ManualBill.find({ branch: b.id, paymentMode: 'Cash' }),
     Expense.find({ branch: b.id, status: 'Approved' }),
+    PartReturn.find({ branch: b.id, approvalStatus: 'Approved', cashDrawerImpact: { $gt: 0 } }),
   ]);
 
   const cashIn = cashBills.reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
-  const cashOut = approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const cashOut =
+    approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0) +
+    approvedPartReturns.reduce((s, r) => s + Number(r.cashDrawerImpact || 0), 0);
   const closingCash = Math.max(0, Number(b.openingCash || 0) + cashIn - cashOut);
 
   b.closingCash = closingCash;
@@ -52,13 +55,16 @@ export async function runEveningClosingUpdate(actorName = 'System 8:00 PM Schedu
   const results = [];
 
   for (const b of branches) {
-    const [cashBills, approvedExps] = await Promise.all([
+    const [cashBills, approvedExps, approvedPartReturns] = await Promise.all([
       ManualBill.find({ branch: b.id, paymentMode: 'Cash' }),
       Expense.find({ branch: b.id, status: 'Approved' }),
+      PartReturn.find({ branch: b.id, approvalStatus: 'Approved', cashDrawerImpact: { $gt: 0 } }),
     ]);
 
     const cashIn = cashBills.reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
-    const cashOut = approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+    const cashOut =
+      approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0) +
+      approvedPartReturns.reduce((s, r) => s + Number(r.cashDrawerImpact || 0), 0);
     const closingCash = Math.max(0, Number(b.openingCash || 0) + cashIn - cashOut);
 
     b.closingCash = closingCash;
