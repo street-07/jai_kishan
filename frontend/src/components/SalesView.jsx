@@ -249,22 +249,20 @@ export function SalesView({
       />
 
       {/* Dedicated View Switcher */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-full sm:w-fit">
         <button
           type="button"
           onClick={() => setSubTab('deals')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-            subTab === 'deals' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${subTab === 'deals' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
         >
           <Tractor className="h-3.5 w-3.5" /> Tractor Deals ({filteredSales.length})
         </button>
         <button
           type="button"
           onClick={() => setSubTab('recon')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-            subTab === 'recon' ? 'bg-sky-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${subTab === 'recon' ? 'bg-sky-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
         >
           <Building2 className="h-3.5 w-3.5" /> F&amp;I &amp; OEM Bank Reconciliation
         </button>
@@ -317,11 +315,10 @@ export function SalesView({
               )}
               <button
                 onClick={() => setFilterOpen(!filterOpen)}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
-                  activeFilterCount > 0
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-bold transition ${activeFilterCount > 0
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
               >
                 <Filter className="h-4 w-4" />
                 Filter

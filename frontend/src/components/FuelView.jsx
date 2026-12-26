@@ -108,33 +108,32 @@ export function FuelView({ t, role, branchFilter, fuelLogs, onAddFuel, onEditFue
                   key={tab.id}
                   type="button"
                   onClick={() => setFlagFilter(tab.id)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                    flagFilter === tab.id
-                      ? tab.id === 'FLAGGED'
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:bg-white'
-                  }`}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${flagFilter === tab.id
+                    ? tab.id === 'FLAGGED'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-white'
+                    }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
             <span className="font-bold text-slate-600">Date Filter:</span>
             <input
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              className="flex-1 sm:flex-none rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
             />
             <span className="text-slate-400">to</span>
             <input
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              className="flex-1 sm:flex-none rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
             />
             {(dateFrom || dateTo || flagFilter !== 'ALL') && (
               <button onClick={() => { setDateFrom(''); setDateTo(''); setFlagFilter('ALL'); }} className="font-semibold text-rose-600 hover:underline">

@@ -295,15 +295,15 @@ export function PortalLanding() {
         <img
           src="/images/hero-main.jpg?v=2"
           alt="Jai Kisan Traders John Deere Studio Tractor Background"
-          className="h-full w-full object-cover object-center"
+          className="h-full w-full object-cover object-[76%_35%] sm:object-center opacity-55 sm:opacity-100"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#020617]/80 via-[#020617]/35 to-[#020617]/20" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#020617]/25 to-[#020617]/75" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#020617]/80 via-[#020617]/55 to-[#020617]/90 sm:bg-gradient-to-r sm:from-[#020617]/80 sm:via-[#020617]/35 sm:to-[#020617]/20" />
+        <div className="hidden sm:block absolute inset-0 bg-gradient-to-b from-transparent via-[#020617]/25 to-[#020617]/75" />
       </div>
 
       {/* Sticky Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-emerald-900/50 bg-[#020617]/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
+      <header className="sticky top-0 z-40 border-b border-emerald-900/50 bg-[#020617]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-6 sm:py-3">
           <Link to="/" className="flex min-w-0 items-center gap-2.5 sm:gap-3 group">
             <img
               src="/images/logo.png?v=2"
@@ -311,11 +311,12 @@ export function PortalLanding() {
               className="h-9 w-9 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-yellow-400/50 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
             />
             <div className="min-w-0">
-              <h1 className="truncate text-base sm:text-lg font-extrabold tracking-tight text-white">
+              <h1 className="truncate text-[15px] sm:text-lg font-extrabold tracking-tight text-white">
                 Jai Kisan <span className="text-yellow-400">Traders</span>
               </h1>
-              <p className="truncate text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                Authorized John Deere & Tractor Showroom
+              <p className="truncate text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                <span className="sm:hidden">John Deere · Hazaribagh</span>
+                <span className="hidden sm:inline">Authorized John Deere &amp; Tractor Showroom</span>
               </p>
             </div>
           </Link>
@@ -338,59 +339,91 @@ export function PortalLanding() {
           </div>
         </div>
         {/* Mobile Quick Jump Strip */}
-        <nav className="flex items-center gap-2 overflow-x-auto no-scrollbar border-t border-emerald-900/40 px-3 py-2 text-[11px] font-semibold text-slate-200 md:hidden">
-          <a href="#products" className="shrink-0 rounded-full bg-white/10 px-3 py-1 hover:bg-emerald-500/20">Products</a>
-          <a href="#services" className="shrink-0 rounded-full bg-white/10 px-3 py-1 hover:bg-emerald-500/20">Services</a>
-          <a href="#about" className="shrink-0 rounded-full bg-white/10 px-3 py-1 hover:bg-emerald-500/20">About Us</a>
-          <a href="#contact" className="shrink-0 rounded-full bg-emerald-500/25 text-emerald-200 px-3 py-1">Book Demo / Contact</a>
+        <nav className="grid grid-cols-4 gap-1.5 border-t border-emerald-900/40 px-3 py-2 text-center text-[11px] font-semibold text-slate-200 md:hidden">
+          <a href="#products" className="rounded-lg bg-white/10 px-2 py-1.5 hover:bg-emerald-500/20">Products</a>
+          <a href="#services" className="rounded-lg bg-white/10 px-2 py-1.5 hover:bg-emerald-500/20">Services</a>
+          <a href="#about" className="rounded-lg bg-white/10 px-2 py-1.5 hover:bg-emerald-500/20">About</a>
+          <a href="#contact" className="rounded-lg bg-emerald-500/25 text-emerald-200 px-2 py-1.5">Demo</a>
         </nav>
       </header>
 
       {/* Hero Section — transparent over fixed studio tractor background */}
-      <section className="relative z-10 min-h-[78vh] sm:min-h-[84vh] flex items-center">
-        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 sm:gap-10 px-3.5 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:py-20">
-          <div className="lg:col-span-7 space-y-5 sm:space-y-6">
-            <span className="inline-flex items-center gap-2 rounded-full border border-yellow-400/40 bg-yellow-400/10 px-3 py-1 text-[11px] sm:text-xs font-bold text-yellow-300">
+      <section className="relative z-10 sm:min-h-[82vh] flex items-center">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-6 sm:gap-10 px-3.5 py-6 sm:px-6 sm:py-14 lg:grid-cols-12 lg:py-20">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-6">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-yellow-400/40 bg-yellow-400/10 px-3 py-1 text-[11px] sm:text-xs font-bold text-yellow-300">
               <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> Jai Kisan Traders · Trusted Across 3 Branches
             </span>
-            <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.1]">
+            <h2 className="text-[28px] font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.12]">
               Power Your Farm With{' '}
               <span className="bg-gradient-to-r from-emerald-400 to-yellow-300 bg-clip-text text-transparent">
                 John Deere Excellence
               </span>
             </h2>
-            <p className="max-w-xl text-sm leading-relaxed text-slate-200 sm:text-base">
+            <p className="max-w-xl text-[13px] leading-relaxed text-slate-200 sm:text-base">
               John Deere tractors, genuine OEM spare parts, express workshop service, instant bank finance aur best old tractor exchange — ab Jai Kisan Traders ke teeno offices me.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+
+            {/* Mobile Featured Showroom Photo Banner (so tractor looks sharp above the fold on phones) */}
+            <div className="relative overflow-hidden rounded-2xl border border-emerald-500/35 bg-slate-900/90 shadow-2xl sm:hidden">
+              <img
+                src="/images/hero-main.jpg?v=2"
+                alt="John Deere Tractor at Jai Kisan Traders"
+                className="h-44 w-full object-cover object-right"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
+              <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-extrabold text-white">John Deere 5050D / 5310</div>
+                  <div className="text-[10px] font-semibold text-emerald-300">Available for Free Field Demo</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => jumpToContact('John Deere 5050D (4WD / 2WD)')}
+                  className="shrink-0 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 shadow"
+                >
+                  Book Demo
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
               <a
                 href="#products"
-                className="inline-flex items-center gap-2 rounded-xl bg-yellow-400 px-5 py-3 text-xs font-extrabold text-slate-950 shadow-lg transition hover:bg-yellow-300"
+                className="col-span-2 inline-flex items-center justify-center gap-2 rounded-xl bg-yellow-400 px-5 py-3 text-xs font-extrabold text-slate-950 shadow-lg transition hover:bg-yellow-300"
               >
                 Explore Tractor Models <ArrowRight className="h-4 w-4" />
               </a>
               <button
                 type="button"
                 onClick={() => setVideoOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-yellow-400/50 bg-slate-900/80 px-5 py-3 text-xs font-extrabold text-yellow-300 backdrop-blur transition hover:bg-yellow-400 hover:text-slate-950"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-yellow-400/50 bg-slate-900/85 px-3 sm:px-5 py-2.5 sm:py-3 text-[11px] sm:text-xs font-extrabold text-yellow-300 backdrop-blur transition hover:bg-yellow-400 hover:text-slate-950"
               >
-                <Play className="h-4 w-4 fill-current" /> Watch Short Video
+                <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-current shrink-0" /> Watch Video
               </button>
               <Link
                 to="/login"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-5 py-3 text-xs font-bold text-emerald-200 backdrop-blur transition hover:bg-emerald-900/70"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/70 px-3 sm:px-5 py-2.5 sm:py-3 text-[11px] sm:text-xs font-bold text-emerald-200 backdrop-blur transition hover:bg-emerald-900/70"
               >
-                <ShieldCheck className="h-4 w-4 text-emerald-400" /> Staff / Admin Sign In
+                <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-400 shrink-0" /> Staff / Admin
               </Link>
             </div>
-            <div className="space-y-3 pt-2">
-              <div className="flex flex-wrap items-center gap-5 text-xs text-slate-200">
-                <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Helpline: 7360015810 / 7360015802</span>
-                <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Main HQ · Branch 1 · Branch 2</span>
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-5 text-xs text-slate-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  Helpline:{' '}
+                  <a href="tel:7360015810" className="font-bold text-yellow-300 hover:underline">7360015810</a>
+                  {' / '}
+                  <a href="tel:7360015802" className="font-bold text-yellow-300 hover:underline">7360015802</a>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> Main HQ · Branch 1 · Branch 2
+                </span>
               </div>
 
-              {/* Compact Field Demo Callout Placed Directly Below Helpline */}
-              <div className="inline-flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/40 bg-slate-900/80 px-4 py-2.5 text-xs backdrop-blur-md shadow-xl">
+              {/* Compact Field Demo Callout Placed Directly Below Helpline (Desktop/Tablet) */}
+              <div className="hidden sm:inline-flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/40 bg-slate-900/80 px-4 py-2.5 text-xs backdrop-blur-md shadow-xl">
                 <div>
                   <div className="font-extrabold text-white">John Deere 5050D / 5310</div>
                   <div className="text-[11px] text-emerald-300">Available for Free Field Demo</div>
@@ -409,23 +442,23 @@ export function PortalLanding() {
       </section>
 
       {/* Products Section — Photo showcase cards with Read more modal & pagination */}
-      <section id="products" className="relative z-10 w-full py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="mb-10 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <section id="products" className="relative z-10 w-full py-10 sm:py-16">
+        <div className="mx-auto max-w-7xl px-3.5 sm:px-6">
+          <div className="mb-6 sm:mb-10 flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">Jai Kisan Traders Lineup</span>
-              <h3 className="mt-1 text-2xl font-extrabold sm:text-3xl">Featured Tractor Products</h3>
+              <span className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-emerald-400">Jai Kisan Traders Lineup</span>
+              <h3 className="mt-1 text-xl font-extrabold sm:text-3xl">Featured Tractor Products</h3>
             </div>
-            <p className="text-xs text-slate-300">*Click Read more on any tractor for full specifications & demo quote.</p>
+            <p className="text-[11px] sm:text-xs text-slate-300">*Click Read more on any tractor for full specifications &amp; demo quote.</p>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 lg:grid-cols-4">
             {visibleProducts.map((p) => (
               <div
                 key={p.name}
                 className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-xl transition hover:-translate-y-1 hover:border-emerald-500/70 hover:shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               >
-                <div className="relative h-48 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                <div className="relative h-44 sm:h-48 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
                   <img
                     src={p.image}
                     alt={p.name}
@@ -443,7 +476,7 @@ export function PortalLanding() {
                   </div>
                 </div>
 
-                <div className="flex flex-1 flex-col justify-between p-5">
+                <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
                   <div>
                     <h4 className="text-[15px] font-extrabold leading-snug text-slate-900 dark:text-white">
                       {p.cardTitle}
@@ -515,26 +548,26 @@ export function PortalLanding() {
       </section>
 
       {/* Services Section — background tractor remains visible behind cards */}
-      <section id="services" className="relative z-10 w-full border-y border-white/10 bg-[#020617]/40 py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="mb-10 max-w-2xl">
-            <span className="text-xs font-bold uppercase tracking-widest text-yellow-400">360° Farmer Support</span>
-            <h3 className="mt-1 text-2xl font-extrabold sm:text-3xl">Showroom Services</h3>
-            <p className="mt-2 text-xs text-slate-400 sm:text-sm">
+      <section id="services" className="relative z-10 w-full border-y border-white/10 bg-[#020617]/55 py-10 sm:py-16">
+        <div className="mx-auto max-w-7xl px-3.5 sm:px-6">
+          <div className="mb-6 sm:mb-10 max-w-2xl">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-yellow-400">360° Farmer Support</span>
+            <h3 className="mt-1 text-xl font-extrabold sm:text-3xl">Showroom Services</h3>
+            <p className="mt-1.5 sm:mt-2 text-xs text-slate-300 sm:text-sm">
               Sales ke baad bhi poori service — workshop, genuine spares, bank finance, aur purane tractor ka sahi daam.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {SERVICES.map((sv) => {
               const Icon = sv.icon;
               return (
-                <div key={sv.title} className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30">
+                <div key={sv.title} className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4 sm:p-5">
+                  <div className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30">
                     <Icon className="h-5 w-5" />
                   </div>
-                  <h4 className="mt-4 text-sm font-extrabold text-white">{sv.title}</h4>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-400">{sv.desc}</p>
+                  <h4 className="mt-3 sm:mt-4 text-sm font-extrabold text-white">{sv.title}</h4>
+                  <p className="mt-1.5 sm:mt-2 text-xs leading-relaxed text-slate-300 sm:text-slate-400">{sv.desc}</p>
                 </div>
               );
             })}
@@ -543,14 +576,14 @@ export function PortalLanding() {
       </section>
 
       {/* About Us & Demo / Contact Us Form — background tractor remains visible behind cards */}
-      <section id="about" className="relative z-10 w-full bg-[#020617]/35 py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <section id="about" className="relative z-10 w-full bg-[#020617]/50 py-10 sm:py-16">
+        <div className="mx-auto max-w-7xl px-3.5 sm:px-6">
+          <div className="grid grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-12">
           {/* About Us with Phone Numbers & Office Addresses */}
-          <div className="lg:col-span-6 space-y-5">
+          <div className="lg:col-span-6 space-y-4 sm:space-y-5">
             <div>
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">About Jai Kisan Traders</span>
-              <h3 className="mt-1 text-2xl font-extrabold sm:text-3xl">
+              <span className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-emerald-400">About Jai Kisan Traders</span>
+              <h3 className="mt-1 text-xl font-extrabold sm:text-3xl">
                 Built for Farmers. Powered by Transparent Operations.
               </h3>
               <p className="mt-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
@@ -586,10 +619,15 @@ export function PortalLanding() {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-950/40 p-3.5">
-                <Phone className="h-4 w-4 shrink-0 text-yellow-400" />
+              <div className="flex items-start sm:items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-950/50 p-3.5">
+                <Phone className="h-4 w-4 shrink-0 mt-0.5 sm:mt-0 text-yellow-400" />
                 <div>
-                  <div className="font-bold text-white">Showroom Contact Numbers: 7360015810 , 7360015802</div>
+                  <div className="font-bold text-white">
+                    Showroom Contact:{' '}
+                    <a href="tel:7360015810" className="text-yellow-300 hover:underline">7360015810</a>
+                    {' , '}
+                    <a href="tel:7360015802" className="text-yellow-300 hover:underline">7360015802</a>
+                  </div>
                   <div className="text-emerald-300">Call anytime for Demo, Spare Parts, or Finance Inquiry</div>
                 </div>
               </div>
@@ -597,9 +635,9 @@ export function PortalLanding() {
           </div>
 
           {/* Contact Us / Book Demo Form -> sends directly to Admin, Manager & Accountant Notification Bell! */}
-          <div id="contact" className="lg:col-span-6 rounded-2xl border border-emerald-500/30 bg-slate-900/95 p-6 shadow-2xl">
-            <span className="text-xs font-bold uppercase tracking-widest text-yellow-400">Book Demo / Contact Us</span>
-            <h3 className="mt-1 text-xl font-extrabold text-white">Send Message Directly to Jai Kisan Traders Office</h3>
+          <div id="contact" className="lg:col-span-6 rounded-2xl border border-emerald-500/30 bg-slate-900/95 p-4 sm:p-6 shadow-2xl">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-widest text-yellow-400">Book Demo / Contact Us</span>
+            <h3 className="mt-1 text-lg sm:text-xl font-extrabold text-white">Send Message Directly to Jai Kisan Traders Office</h3>
             <p className="mt-1 text-xs text-slate-400">
               Ye form submit hote hi hamare <strong>Admin, Manager aur Accountant</strong> ko instant notification mil jayegi.
             </p>

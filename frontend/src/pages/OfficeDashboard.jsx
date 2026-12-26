@@ -207,7 +207,7 @@ export function OfficeDashboard({ user, onLogout }) {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2">
             {/* Sync & Utility Controls */}
             <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-1.5 py-1 dark:border-slate-700 dark:bg-slate-800/60">
               {['manager', 'customer_support'].includes(user?.role) && (

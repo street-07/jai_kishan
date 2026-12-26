@@ -265,7 +265,7 @@ export function OfficeRoleHome({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
             {role === 'manager' && (
               <>
                 <button

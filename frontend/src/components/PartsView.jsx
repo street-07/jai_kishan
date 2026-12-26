@@ -633,22 +633,20 @@ export function PartsView({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-full sm:w-fit">
         <button
           type="button"
           onClick={() => setPartsSubTab('stock')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-            partsSubTab === 'stock' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${partsSubTab === 'stock' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
         >
           Spare Parts Stock ({parts.length})
         </button>
         <button
           type="button"
           onClick={() => setPartsSubTab('transfers')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-            partsSubTab === 'transfers' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-          }`}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${partsSubTab === 'transfers' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
         >
           <ArrowRightLeft className="h-3.5 w-3.5" /> Inter-Branch Transfers ({transfers.length})
           {inTransitCount > 0 && (
@@ -695,11 +693,10 @@ export function PartsView({
               <button
                 type="button"
                 onClick={() => setStockFilter((cur) => (cur === 'TOTAL_LOW' ? 'ALL' : 'TOTAL_LOW'))}
-                className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                  stockFilter === 'TOTAL_LOW'
-                    ? 'border-rose-400 bg-rose-50 text-rose-800'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                }`}
+                className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${stockFilter === 'TOTAL_LOW'
+                  ? 'border-rose-400 bg-rose-50 text-rose-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
               >
                 {stockFilter === 'TOTAL_LOW' ? 'Showing Low Stock (≤2) ×' : 'Filter: Low Stock Only (≤2)'}
               </button>
@@ -707,11 +704,10 @@ export function PartsView({
                 <button
                   type="button"
                   onClick={() => setStockFilter((cur) => (cur === 'IN_TRANSIT' ? 'ALL' : 'IN_TRANSIT'))}
-                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                    stockFilter === 'IN_TRANSIT'
-                      ? 'border-sky-400 bg-sky-100 text-sky-900'
-                      : 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
-                  }`}
+                  className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${stockFilter === 'IN_TRANSIT'
+                    ? 'border-sky-400 bg-sky-100 text-sky-900'
+                    : 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                    }`}
                 >
                   {stockFilter === 'IN_TRANSIT' ? `Company In-Transit (${companyTransitCount}) ×` : `Company In-Transit (${companyTransitCount})`}
                 </button>
@@ -888,9 +884,8 @@ export function PartsView({
                   key={st}
                   type="button"
                   onClick={() => setTransferFilter(st)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                    transferFilter === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${transferFilter === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
                 >
                   {st === 'ALL' ? 'All' : st}
                 </button>
@@ -1249,9 +1244,8 @@ export function PartsView({
                               max={Math.max(1, row.avail)}
                               value={row.qty}
                               onChange={(e) => handleUpdateDispatchRowQty(row.sku, e.target.value)}
-                              className={`w-20 rounded-lg border px-2 py-1 text-center text-xs font-bold ${
-                                isRowBad ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-slate-300'
-                              }`}
+                              className={`w-20 rounded-lg border px-2 py-1 text-center text-xs font-bold ${isRowBad ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-slate-300'
+                                }`}
                             />
                           </td>
                           <td className={`px-3 py-2 text-center font-bold ${row.remaining < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>

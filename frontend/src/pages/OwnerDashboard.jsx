@@ -257,7 +257,7 @@ export function OwnerDashboard({ user, onLogout }) {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2">
             {/* Branch Context */}
             <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900/90 p-0.5">
               <select

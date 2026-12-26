@@ -16,9 +16,9 @@ export function LoginPortalSelect() {
         <img
           src="/images/login-bg.jpg"
           alt="John Deere tractor in field"
-          className="h-full w-full object-cover object-center"
+          className="h-full w-full object-cover object-center opacity-35 md:opacity-100"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/45 via-slate-950/20 to-slate-950/55" />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/45 to-slate-950/80 md:from-slate-950/45 md:via-slate-950/20 md:to-slate-950/55" />
       </div>
 
       {/* Top strip */}
@@ -36,8 +36,27 @@ export function LoginPortalSelect() {
       </header>
 
       {/* Main Split Portal Selector */}
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 sm:px-6 py-8 sm:py-12">
-        <div className="mb-6 sm:mb-8 max-w-2xl">
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 sm:px-6 py-6 sm:py-12">
+        {/* Mobile Framed Full Tractor Preview Banner */}
+        <div className="relative mb-5 overflow-hidden rounded-2xl border border-emerald-400/35 bg-slate-900 shadow-xl md:hidden">
+          <img
+            src="/images/login-bg.jpg"
+            alt="John Deere Tractor at Jai Kisan Traders"
+            className="h-44 w-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-transparent" />
+          <div className="absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-yellow-300">Jai Kisan Traders</div>
+              <div className="text-xs font-extrabold text-white">Authorized John Deere Portal</div>
+            </div>
+            <span className="rounded-full bg-emerald-500/25 border border-emerald-400/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
+              Select Login
+            </span>
+          </div>
+        </div>
+
+        <div className="mb-5 sm:mb-8 max-w-2xl">
           <Link to="/" className="mb-3 sm:mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 hover:text-white">
             <ArrowLeft className="h-4 w-4" /> Back to Jai Kisan Traders Homepage
           </Link>

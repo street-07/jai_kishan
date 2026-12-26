@@ -36,10 +36,10 @@ export function OfficeLogin({ onAuthSuccess }) {
     !query || isExactSaved
       ? savedAccounts
       : savedAccounts.filter(
-          (acc) =>
-            acc.email.toLowerCase().includes(query) ||
-            (acc.name && acc.name.toLowerCase().includes(query))
-        );
+        (acc) =>
+          acc.email.toLowerCase().includes(query) ||
+          (acc.name && acc.name.toLowerCase().includes(query))
+      );
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -65,20 +65,20 @@ export function OfficeLogin({ onAuthSuccess }) {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col justify-center px-3.5 sm:px-4 py-6 sm:py-10 bg-slate-950">
-      {/* John Deere Tractor Background Photo — Crystal Clear */}
+    <div className="relative min-h-screen flex flex-col justify-center px-3.5 sm:px-4 py-5 sm:py-10 bg-slate-950">
+      {/* John Deere Tractor Background Photo — Crystal Clear on Desktop, Ambient on Mobile */}
       <div className="fixed inset-0 z-0">
         <img
           src="/images/login-bg.jpg"
           alt="John Deere tractor in field"
-          className="h-full w-full object-cover object-center"
+          className="h-full w-full object-cover object-center opacity-35 md:opacity-100"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/35 via-slate-950/15 to-slate-950/45" />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/45 to-slate-950/80 md:from-slate-950/35 md:via-slate-950/15 md:to-slate-950/45" />
       </div>
 
       <div className="relative z-10 w-full flex justify-center md:justify-end md:pr-20 lg:pr-36 xl:pr-52 2xl:pr-64">
-        <div className="w-full max-w-[390px]">
-          <div className="mb-4 sm:mb-5 flex items-center justify-between gap-2">
+        <div className="w-full max-w-[400px] md:max-w-[390px]">
+          <div className="mb-3.5 sm:mb-5 flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-slate-900/75 px-3 py-2 backdrop-blur-md md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
             <Link to="/" className="inline-flex min-w-0 items-center gap-2 text-xs sm:text-sm font-extrabold text-white hover:text-yellow-300 transition">
               <img src="/images/logo.png" alt="Logo" className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain" />
               <span className="truncate">Jai Kisan Traders</span>
@@ -88,6 +88,25 @@ export function OfficeLogin({ onAuthSuccess }) {
               <Link to="/login" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-200 hover:text-white">
                 <ArrowLeft className="h-3.5 w-3.5" /> All Portals
               </Link>
+            </div>
+          </div>
+
+          {/* Mobile Framed Full Tractor Preview Banner */}
+          <div className="relative mb-3.5 overflow-hidden rounded-2xl border border-sky-400/35 bg-slate-900 shadow-xl md:hidden">
+            <img
+              src="/images/login-bg.jpg"
+              alt="John Deere Tractor at Jai Kisan Traders"
+              className="h-44 w-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-transparent" />
+            <div className="absolute bottom-2.5 left-3.5 right-3.5 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Jai Kisan Traders</div>
+                <div className="text-xs font-extrabold text-white">Branch Operations Desk</div>
+              </div>
+              <span className="rounded-full bg-sky-500/25 border border-sky-400/40 px-2.5 py-0.5 text-[10px] font-bold text-sky-200">
+                3 Branches
+              </span>
             </div>
           </div>
 
@@ -136,9 +155,8 @@ export function OfficeLogin({ onAuthSuccess }) {
                         if (savedAccounts.length > 0) setShowSavedPicker(true);
                       }}
                       placeholder="Enter Staff Email"
-                      className={`w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-3.5 text-sm text-slate-900 outline-none focus:border-sky-600 ${
-                        savedAccounts.length > 0 ? 'pr-9' : 'pr-3.5'
-                      }`}
+                      className={`w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-3.5 text-sm text-slate-900 outline-none focus:border-sky-600 ${savedAccounts.length > 0 ? 'pr-9' : 'pr-3.5'
+                        }`}
                     />
                     {savedAccounts.length > 0 && (
                       <button
