@@ -682,8 +682,8 @@ export function PartsView({
         <>
           {/* Search Bar + Low Stock Filter */}
           <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap flex-1 items-center gap-2.5">
-              <div className="relative flex-1 min-w-[220px] max-w-md">
+            <div className="flex flex-wrap flex-1 items-center gap-2.5 w-full">
+              <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[220px] sm:max-w-md">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   value={partSearch}

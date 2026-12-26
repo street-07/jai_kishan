@@ -230,29 +230,29 @@ export function OwnerDashboard({ user, onLogout }) {
     <div {...swipeHandlers} className="min-h-screen bg-gradient-to-br from-slate-100 via-emerald-50/30 to-slate-100 text-slate-900 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 dark:text-slate-100">
       {/* Executive Dark Header — Jai Kisan Traders */}
       <header className="sticky top-0 z-30 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border-b border-emerald-800/60 shadow-lg backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="rounded-lg border border-slate-700 p-2 lg:hidden">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-3 py-2.5 sm:px-4 sm:py-3 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="shrink-0 rounded-lg border border-slate-700 p-2 lg:hidden" aria-label="Toggle Menu">
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
             <button
               onClick={() => navigate('/')}
-              className="flex items-center gap-3 text-left group"
+              className="flex min-w-0 items-center gap-2.5 sm:gap-3 text-left group"
               title="Open Jai Kisan Traders Showroom"
             >
               <img
                 src="/images/logo.png"
                 alt="Jai Kisan Traders Logo"
-                className="h-10 w-10 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
+                className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
               />
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-base font-extrabold tracking-tight group-hover:text-yellow-300 transition">{t.appName}</h1>
+                  <h1 className="truncate text-sm sm:text-base font-extrabold tracking-tight group-hover:text-yellow-300 transition">{t.appName}</h1>
                   <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
                     <Database className="h-3 w-3" /> MongoDB Atlas
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300">Signed in: {user?.name} · {t.appSubtitle}</p>
+                <p className="truncate text-[11px] text-slate-300">Signed in: {user?.name} · {t.appSubtitle}</p>
               </div>
             </button>
           </div>
@@ -313,7 +313,7 @@ export function OwnerDashboard({ user, onLogout }) {
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-[1440px] gap-6 px-4 py-6 lg:px-6">
+      <div className="mx-auto flex max-w-[1440px] gap-6 px-3 py-4 sm:px-4 sm:py-6 lg:px-6">
         <aside className="hidden w-64 shrink-0 lg:block">
           <nav className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto space-y-4 pr-1">
             {navGroups.map((grp) => (
@@ -362,7 +362,7 @@ export function OwnerDashboard({ user, onLogout }) {
 
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-40 bg-slate-900/60 lg:hidden" onClick={() => setMobileMenuOpen(false)}>
-            <div className="h-full w-68 overflow-y-auto bg-slate-950 p-4 text-white" onClick={(e) => e.stopPropagation()}>
+            <div className="h-full w-72 max-w-[85vw] overflow-y-auto bg-slate-950 p-4 text-white" onClick={(e) => e.stopPropagation()}>
               <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Admin Navigation</span>
                 <button onClick={() => setMobileMenuOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
@@ -375,9 +375,28 @@ export function OwnerDashboard({ user, onLogout }) {
                     <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">{grp.group}</div>
                     {grp.items.map((item) => {
                       const Icon = item.icon;
+                      const badgeCount =
+                        item.id === 'dashboard'
+                          ? data.redFlags.length
+                          : item.id === 'installments'
+                          ? expiredInstallmentsCount
+                          : item.id === 'parts'
+                          ? inTransitCount
+                          : item.id === 'bills'
+                          ? pendingBillsCount
+                          : item.id === 'expenses'
+                          ? pendingExpensesCount
+                          : item.id === 'returns'
+                          ? pendingReturnsCount
+                          : 0;
+                      const badgeTone =
+                        item.id === 'dashboard' || item.id === 'installments' ? 'red' : 'amber';
                       return (
-                        <button key={item.id} onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }} className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold ${activeTab === item.id ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-900'}`}>
-                          <Icon className="h-4 w-4" /> {item.label}
+                        <button key={item.id} onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }} className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold ${activeTab === item.id ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-900'}`}>
+                          <span className="flex items-center gap-2.5">
+                            <Icon className="h-4 w-4 shrink-0" /> {item.label}
+                          </span>
+                          {badgeCount > 0 && <Badge tone={badgeTone}>{badgeCount}</Badge>}
                         </button>
                       );
                     })}
@@ -623,7 +642,7 @@ export function OwnerDashboard({ user, onLogout }) {
       />
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm">
+        <div className="fixed inset-x-3 bottom-4 z-50 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:max-w-sm">
           <div className={`rounded-xl border px-4 py-3 text-xs font-semibold shadow-lg ${toast.tone === 'error' ? 'border-rose-300 bg-rose-700 text-white' : 'border-emerald-300 bg-emerald-800 text-white'}`}>
             {toast.msg}
           </div>

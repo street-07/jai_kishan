@@ -45,30 +45,30 @@ export function PaginationBar({
 
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs dark:border-slate-700 dark:bg-slate-900/60 ${className}`}
+      className={`flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-3 border-t border-slate-200 bg-slate-50/70 px-3 py-2.5 sm:px-4 sm:py-3 text-xs dark:border-slate-700 dark:bg-slate-900/60 ${className}`}
     >
-      <div className="text-slate-600 dark:text-slate-300 tabular-nums">
+      <div className="text-slate-600 dark:text-slate-300 tabular-nums text-[11px] sm:text-xs">
         Showing <strong className="text-slate-900 dark:text-white">{start}</strong>–
         <strong className="text-slate-900 dark:text-white">{end}</strong> of{' '}
         <strong className="text-slate-900 dark:text-white">{totalItems}</strong> records (Page {page} of {totalPages})
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between sm:justify-end gap-1.5">
         <button
           type="button"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 sm:px-2.5 sm:py-1.5 font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <ChevronLeft className="h-3.5 w-3.5" /> Prev
         </button>
-        <span className="rounded-lg bg-slate-900 px-2.5 py-1.5 font-bold text-white dark:bg-emerald-600 tabular-nums">
+        <span className="rounded-lg bg-slate-900 px-3 py-2 sm:px-2.5 sm:py-1.5 font-bold text-white dark:bg-emerald-600 tabular-nums">
           {page} / {totalPages}
         </span>
         <button
           type="button"
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 sm:px-2.5 sm:py-1.5 font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           Next <ChevronRight className="h-3.5 w-3.5" />
         </button>

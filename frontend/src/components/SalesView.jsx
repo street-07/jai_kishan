@@ -279,9 +279,9 @@ export function SalesView({
                 e.preventDefault();
                 setAppliedSearch(searchInput);
               }}
-              className="flex flex-1 min-w-[240px] items-center gap-2"
+              className="flex w-full sm:w-auto sm:flex-1 sm:min-w-[240px] items-center gap-2"
             >
-              <div className="relative flex-1 max-w-md">
+              <div className="relative flex-1 min-w-0 sm:max-w-md">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   value={searchInput}
@@ -393,7 +393,7 @@ export function SalesView({
                     <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
                       Date of Purchase
                     </label>
-                    <div className="mt-1 grid grid-cols-2 gap-2">
+                    <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="date"
                         value={dateFrom}

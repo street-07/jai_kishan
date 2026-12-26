@@ -23,12 +23,12 @@ export function LoginPortalSelect() {
 
       {/* Top strip */}
       <header className="relative z-10 border-b border-white/10 bg-slate-950/60 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <Link to="/" className="flex items-center gap-3 group">
-            <img src="/images/logo.png" alt="Jai Kisan Traders Logo" className="h-10 w-10 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition" />
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight">Jai Kisan <span className="text-yellow-400">Traders</span></h1>
-              <p className="text-[11px] text-slate-300">← Back to Showroom Homepage</p>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5 sm:gap-3 group">
+            <img src="/images/logo.png" alt="Jai Kisan Traders Logo" className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition" />
+            <div className="min-w-0">
+              <h1 className="truncate text-base sm:text-lg font-extrabold tracking-tight">Jai Kisan <span className="text-yellow-400">Traders</span></h1>
+              <p className="truncate text-[10px] sm:text-[11px] text-slate-300">← Back to Showroom Homepage</p>
             </div>
           </Link>
           <ThemeToggle darkHeader />
@@ -36,12 +36,12 @@ export function LoginPortalSelect() {
       </header>
 
       {/* Main Split Portal Selector */}
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-12">
-        <div className="mb-8 max-w-2xl">
-          <Link to="/" className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 hover:text-white">
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 sm:px-6 py-8 sm:py-12">
+        <div className="mb-6 sm:mb-8 max-w-2xl">
+          <Link to="/" className="mb-3 sm:mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200 hover:text-white">
             <ArrowLeft className="h-4 w-4" /> Back to Jai Kisan Traders Homepage
           </Link>
-          <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+          <h2 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-4xl">
             Sign In to Jai Kisan Traders
           </h2>
           <p className="mt-2 text-sm text-slate-200 leading-relaxed">
@@ -53,7 +53,7 @@ export function LoginPortalSelect() {
           {/* Admin Portal Card */}
           <Link
             to="/owner/login"
-            className="group relative flex flex-col justify-between rounded-2xl border border-emerald-400/40 bg-slate-900/75 p-7 backdrop-blur-xl transition hover:border-emerald-400 hover:bg-slate-900/90 hover:shadow-2xl hover:shadow-emerald-950/60"
+            className="group relative flex flex-col justify-between rounded-2xl border border-emerald-400/40 bg-slate-900/75 p-5 sm:p-7 backdrop-blur-xl transition hover:border-emerald-400 hover:bg-slate-900/90 hover:shadow-2xl hover:shadow-emerald-950/60"
           >
             <div>
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-400/30">
@@ -77,7 +77,7 @@ export function LoginPortalSelect() {
           {/* Office Staff Portal Card */}
           <Link
             to="/office/login"
-            className="group relative flex flex-col justify-between rounded-2xl border border-sky-400/40 bg-slate-900/75 p-7 backdrop-blur-xl transition hover:border-sky-400 hover:bg-slate-900/90 hover:shadow-2xl hover:shadow-sky-950/40"
+            className="group relative flex flex-col justify-between rounded-2xl border border-sky-400/40 bg-slate-900/75 p-5 sm:p-7 backdrop-blur-xl transition hover:border-sky-400 hover:bg-slate-900/90 hover:shadow-2xl hover:shadow-sky-950/40"
           >
             <div>
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400 border border-sky-400/30">

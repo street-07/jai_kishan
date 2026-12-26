@@ -456,7 +456,7 @@ export function StaffDetailsView({
               className="bg-transparent text-xs font-bold outline-none"
             />
           </label>
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[200px] sm:max-w-xs">
             <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               value={search}
@@ -725,7 +725,7 @@ export function StaffDetailsView({
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center tabular-nums">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
                   <div className="text-[10px] font-bold uppercase text-slate-500">Base Salary</div>
                   <div className="text-xs font-extrabold text-slate-900">{formatINR(activeStaff.baseSalary)}</div>

@@ -230,7 +230,7 @@ export function OldTractorsView({
           </div>
         </div>
 
-        <div className="relative flex-1 min-w-[220px] max-w-xs">
+        <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[220px] sm:max-w-xs">
           <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
           <input
             value={searchText}

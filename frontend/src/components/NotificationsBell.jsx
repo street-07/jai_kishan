@@ -57,7 +57,7 @@ export function NotificationsBell({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
+        <div className="fixed inset-x-3 top-16 z-50 w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-96 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
             <div>
               <h4 className="text-xs font-extrabold text-slate-900">Office Notifications &amp; Alerts</h4>
@@ -71,7 +71,7 @@ export function NotificationsBell({
             </span>
           </div>
 
-          <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+          <div className="max-h-[70dvh] sm:max-h-96 divide-y divide-slate-100 overflow-y-auto">
             {redFlags.length > 0 && (
               <div className="bg-rose-50/50">
                 <div className="px-4 py-2 text-[10px] font-extrabold uppercase tracking-wider text-rose-700 border-b border-rose-100 flex items-center gap-1.5">

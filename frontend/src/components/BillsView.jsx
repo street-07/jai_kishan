@@ -514,7 +514,7 @@ export function BillsView({
             ))}
           </div>
 
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[220px] sm:max-w-sm">
             <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               value={billSearch}
@@ -557,7 +557,7 @@ export function BillsView({
           </div>
 
           {/* Date Filter */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto">
             <span className="font-bold text-slate-500">Date:</span>
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
             <span className="text-slate-400">to</span>
@@ -575,7 +575,7 @@ export function BillsView({
       </Card>
 
       {/* Sub-View Switcher: Ledger vs Bill Books & Transfer Ledger */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-fit">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 w-full sm:w-fit">
         <button
           type="button"
           onClick={() => setBillsSubTab('ledger')}
@@ -1276,7 +1276,7 @@ export function BillsView({
               </label>
 
               {/* Discounted Amount right below Total Amount */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="block text-xs font-medium text-slate-700">
                   Discounted Amount (Final Bill ₹) *
                   <input

@@ -68,13 +68,13 @@ export function AuditView({ t, role = 'owner', auditLog, branchFilter, onDeleteA
             ))}
           </div>
 
-          <div className="relative min-w-[200px]">
+          <div className="relative w-full sm:w-auto sm:min-w-[200px]">
             <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search module or action..."
-              className="rounded-lg border border-slate-300 pl-8 pr-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
+              className="w-full rounded-lg border border-slate-300 pl-8 pr-2.5 py-1.5 text-xs outline-none focus:border-emerald-600"
             />
           </div>
         </div>

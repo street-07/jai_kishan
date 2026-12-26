@@ -115,8 +115,8 @@ export function StaffView({ users, onCreateUser, onUpdateUser, onDeleteUser, onT
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1 max-w-xs">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-1 sm:max-w-xs">
             <Search className="absolute left-3 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
               value={search}

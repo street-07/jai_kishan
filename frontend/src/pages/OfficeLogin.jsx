@@ -65,7 +65,7 @@ export function OfficeLogin({ onAuthSuccess }) {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col justify-center px-4 py-10 bg-slate-950">
+    <div className="relative min-h-screen flex flex-col justify-center px-3.5 sm:px-4 py-6 sm:py-10 bg-slate-950">
       {/* John Deere Tractor Background Photo — Crystal Clear */}
       <div className="fixed inset-0 z-0">
         <img
@@ -78,12 +78,12 @@ export function OfficeLogin({ onAuthSuccess }) {
 
       <div className="relative z-10 w-full flex justify-center md:justify-end md:pr-20 lg:pr-36 xl:pr-52 2xl:pr-64">
         <div className="w-full max-w-[390px]">
-          <div className="mb-5 flex items-center justify-between">
-            <Link to="/" className="inline-flex items-center gap-2.5 text-sm font-extrabold text-white hover:text-yellow-300 transition">
-              <img src="/images/logo.png" alt="Logo" className="h-9 w-9 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain" />
-              Jai Kisan Traders
+          <div className="mb-4 sm:mb-5 flex items-center justify-between gap-2">
+            <Link to="/" className="inline-flex min-w-0 items-center gap-2 text-xs sm:text-sm font-extrabold text-white hover:text-yellow-300 transition">
+              <img src="/images/logo.png" alt="Logo" className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-xl border border-yellow-400/40 bg-white p-0.5 object-contain" />
+              <span className="truncate">Jai Kisan Traders</span>
             </Link>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <ThemeToggle darkHeader />
               <Link to="/login" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-200 hover:text-white">
                 <ArrowLeft className="h-3.5 w-3.5" /> All Portals
@@ -91,7 +91,7 @@ export function OfficeLogin({ onAuthSuccess }) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/25 bg-white/95 p-7 shadow-2xl backdrop-blur-xl">
+          <div className="rounded-2xl border border-white/25 bg-white/95 p-5 sm:p-7 shadow-2xl backdrop-blur-xl">
             <div className="flex items-center gap-3">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-600 text-white shadow-md">
                 <Building2 className="h-6 w-6" />

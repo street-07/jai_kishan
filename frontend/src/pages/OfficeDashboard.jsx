@@ -184,25 +184,25 @@ export function OfficeDashboard({ user, onLogout }) {
     <div {...swipeHandlers} className="min-h-screen bg-gradient-to-br from-slate-100 via-sky-50/50 to-emerald-50/30 text-slate-900 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 dark:text-slate-100">
       {/* Polished Sky-Emerald Operations Header — Jai Kisan Traders */}
       <header className="sticky top-0 z-30 border-b border-sky-200/80 bg-white/95 shadow-xs backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-3 py-2.5 sm:px-4 sm:py-3 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               onClick={() => navigate('/')}
-              className="flex items-center gap-3 text-left group"
+              className="flex min-w-0 items-center gap-2.5 sm:gap-3 text-left group"
               title="Open Jai Kisan Traders Showroom"
             >
               <img
                 src="/images/logo.png"
                 alt="Jai Kisan Traders Logo"
-                className="h-10 w-10 rounded-xl border border-emerald-200 bg-white p-0.5 object-contain shadow-md group-hover:scale-105 transition"
+                className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl border border-emerald-200 bg-white p-0.5 object-contain shadow-md group-hover:scale-105 transition"
               />
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-base font-extrabold text-slate-900 group-hover:text-emerald-700 transition">{t.officeAppName}</h1>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h1 className="truncate text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-emerald-700 transition">{t.officeAppName}</h1>
                   <Badge tone="blue">{user?.role?.toUpperCase()}</Badge>
                   <Badge tone="slate">Branch: {branchScope}</Badge>
                 </div>
-                <p className="text-[11px] text-slate-500">Logged in: {user?.name}</p>
+                <p className="truncate text-[11px] text-slate-500">Logged in: {user?.name}</p>
               </div>
             </button>
           </div>
@@ -284,8 +284,8 @@ export function OfficeDashboard({ user, onLogout }) {
         </div>
 
         {/* Horizontal Tab Bar (Easy for branch phones/tablets) */}
-        <div className="border-t border-slate-100 bg-sky-50/60 px-4 lg:px-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mx-auto flex max-w-[1360px] gap-1.5 overflow-x-auto py-2">
+        <div className="border-t border-slate-100 bg-sky-50/60 px-2.5 sm:px-4 lg:px-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto flex max-w-[1360px] gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-2">
             {allNav.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -331,7 +331,7 @@ export function OfficeDashboard({ user, onLogout }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1360px] px-4 py-6 lg:px-6">
+      <main className="mx-auto max-w-[1360px] px-3 py-4 sm:px-4 sm:py-6 lg:px-6">
         {activeTab === 'home' && (
           <OfficeRoleHome
             user={user}
@@ -573,7 +573,7 @@ export function OfficeDashboard({ user, onLogout }) {
       </main>
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm">
+        <div className="fixed inset-x-3 bottom-4 z-50 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:max-w-sm">
           <div className={`rounded-xl border px-4 py-3 text-xs font-semibold shadow-lg ${toast.tone === 'error' ? 'border-rose-300 bg-rose-700 text-white' : 'border-sky-300 bg-sky-800 text-white'}`}>
             {toast.msg}
           </div>

@@ -303,18 +303,18 @@ export function PortalLanding() {
 
       {/* Sticky Top Navbar */}
       <header className="sticky top-0 z-40 border-b border-emerald-900/50 bg-[#020617]/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-          <Link to="/" className="flex items-center gap-3 group">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5 sm:gap-3 group">
             <img
               src="/images/logo.png?v=2"
               alt="Jai Kisan Traders Logo"
-              className="h-11 w-11 rounded-xl border border-yellow-400/50 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
+              className="h-9 w-9 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-yellow-400/50 bg-white p-0.5 object-contain shadow-lg group-hover:scale-105 transition"
             />
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-white">
+            <div className="min-w-0">
+              <h1 className="truncate text-base sm:text-lg font-extrabold tracking-tight text-white">
                 Jai Kisan <span className="text-yellow-400">Traders</span>
               </h1>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+              <p className="truncate text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                 Authorized John Deere & Tractor Showroom
               </p>
             </div>
@@ -327,26 +327,33 @@ export function PortalLanding() {
             <a href="#contact" className="hover:text-yellow-300 transition">Contact Us</a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <ThemeToggle darkHeader />
             <Link
               to="/login"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-lg shadow-emerald-950/70 transition hover:from-emerald-400 hover:to-emerald-500"
+              className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-extrabold text-white shadow-lg shadow-emerald-950/70 transition hover:from-emerald-400 hover:to-emerald-500"
             >
-              <LogIn className="h-4 w-4" /> Sign In
+              <LogIn className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> Sign In
             </Link>
           </div>
         </div>
+        {/* Mobile Quick Jump Strip */}
+        <nav className="flex items-center gap-2 overflow-x-auto no-scrollbar border-t border-emerald-900/40 px-3 py-2 text-[11px] font-semibold text-slate-200 md:hidden">
+          <a href="#products" className="shrink-0 rounded-full bg-white/10 px-3 py-1 hover:bg-emerald-500/20">Products</a>
+          <a href="#services" className="shrink-0 rounded-full bg-white/10 px-3 py-1 hover:bg-emerald-500/20">Services</a>
+          <a href="#about" className="shrink-0 rounded-full bg-white/10 px-3 py-1 hover:bg-emerald-500/20">About Us</a>
+          <a href="#contact" className="shrink-0 rounded-full bg-emerald-500/25 text-emerald-200 px-3 py-1">Book Demo / Contact</a>
+        </nav>
       </header>
 
       {/* Hero Section — transparent over fixed studio tractor background */}
-      <section className="relative z-10 min-h-[84vh] flex items-center">
-        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
-          <div className="lg:col-span-7 space-y-6">
-            <span className="inline-flex items-center gap-2 rounded-full border border-yellow-400/40 bg-yellow-400/10 px-3.5 py-1 text-xs font-bold text-yellow-300">
-              <Award className="h-4 w-4" /> Jai Kisan Traders · Trusted Across 3 Branches
+      <section className="relative z-10 min-h-[78vh] sm:min-h-[84vh] flex items-center">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center gap-8 sm:gap-10 px-3.5 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:py-20">
+          <div className="lg:col-span-7 space-y-5 sm:space-y-6">
+            <span className="inline-flex items-center gap-2 rounded-full border border-yellow-400/40 bg-yellow-400/10 px-3 py-1 text-[11px] sm:text-xs font-bold text-yellow-300">
+              <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> Jai Kisan Traders · Trusted Across 3 Branches
             </span>
-            <h2 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.08]">
+            <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl leading-[1.1]">
               Power Your Farm With{' '}
               <span className="bg-gradient-to-r from-emerald-400 to-yellow-300 bg-clip-text text-transparent">
                 John Deere Excellence

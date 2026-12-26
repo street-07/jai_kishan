@@ -29,12 +29,12 @@ export function Card({ children, className = '' }) {
 
 export function SectionHeader({ title, subtitle, action }) {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-5 py-4 shadow-[0_1px_4px_rgba(15,23,42,0.03)] sm:flex-row sm:items-center sm:justify-between dark:border-slate-700/80 dark:bg-slate-900">
-      <div>
-        <h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl dark:text-white">{title}</h2>
+    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-3 sm:px-5 sm:py-4 shadow-[0_1px_4px_rgba(15,23,42,0.03)] sm:flex-row sm:items-center sm:justify-between dark:border-slate-700/80 dark:bg-slate-900">
+      <div className="min-w-0">
+        <h2 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-xl dark:text-white">{title}</h2>
         {subtitle && <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-slate-300">{subtitle}</p>}
       </div>
-      {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">{action}</div>}
     </div>
   );
 }

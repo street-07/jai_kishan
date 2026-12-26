@@ -919,7 +919,7 @@ export function WorkshopView({
         subtitle="Customer ke wapas kiye gaye parts record karein. Accountant approve karte hi Good parts stock me + honge aur Cash/Due adjust hoga."
       >
         <form onSubmit={handleSubmitPartReturn} className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 w-fit">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 w-full sm:w-fit">
             <button
               type="button"
               onClick={() => {
