@@ -275,12 +275,56 @@ export function StaffDetailPage({ portal, user }) {
       });
     });
 
+    // Merge Accountant Expense Brokerage payouts into Broker Detail as well!
+    (matched.payouts || []).forEach((p) => {
+      if (p.type !== 'Brokerage') return;
+      const bName = String(p.brokerName || '').trim() || 'Broker Payout';
+      const key = bName.toLowerCase();
+      if (!brokerMap.has(key)) {
+        brokerMap.set(key, {
+          id: p.expenseId || key,
+          name: bName,
+          phone: p.brokerPhone || '',
+          place: p.brokerPlace || '',
+          pan: '',
+          bankLast4: '',
+          kycApproved: true,
+          paymentMode: p.mode || 'Cash',
+          dealsCount: 0,
+          totalClaimed: 0,
+          totalPaid: 0,
+          totalPending: 0,
+          deals: [],
+        });
+      }
+      const entry = brokerMap.get(key);
+      const amt = Number(p.amount || 0);
+      entry.totalClaimed += amt;
+      entry.totalPaid += amt;
+      if (p.brokerPhone && !entry.phone) entry.phone = p.brokerPhone;
+      if (p.brokerPlace && !entry.place) entry.place = p.brokerPlace;
+      entry.deals.push({
+        saleId: p.saleId || p.expenseId || p.id,
+        date: p.date,
+        branch: matched.branch || 'HQ',
+        customer: p.note || 'Accountant Brokerage Entry',
+        model: p.saleId ? `Deal ${p.saleId}` : `Expense (${p.mode || 'Cash'})`,
+        vehicleNo: '',
+        chassisNo: '',
+        salePrice: amt,
+        amount: amt,
+        status: 'Paid',
+        isExpenseOnly: !p.saleId,
+      });
+    });
+
     const registeredBrokers = Array.from(brokerMap.values());
     const totalBrokerPaid = registeredBrokers.reduce((sum, b) => sum + b.totalPaid, 0);
     const totalBrokerClaimed = registeredBrokers.reduce((sum, b) => sum + b.totalClaimed, 0);
 
     const salaryPaid = (matched.payouts || []).filter((p) => p.type === 'Salary').reduce((a, p) => a + Number(p.amount || 0), 0);
     const commissionPayouts = (matched.payouts || []).filter((p) => p.type === 'Commission' || p.type === 'Bonus').reduce((a, p) => a + Number(p.amount || 0), 0);
+    const brokeragePaid = (matched.payouts || []).filter((p) => p.type === 'Brokerage').reduce((a, p) => a + Number(p.amount || 0), 0);
     const totalPayoutsDisbursed = (matched.payouts || []).reduce((a, p) => a + Number(p.amount || 0), 0);
     const collectionRate = totalSalesValue > 0 ? Math.round((totalCollected / totalSalesValue) * 100) : 100;
 
@@ -297,6 +341,7 @@ export function StaffDetailPage({ portal, user }) {
       collectionRate,
       salaryPaid,
       commissionPayouts,
+      brokeragePaid,
       totalPayoutsDisbursed,
       dealRows,
       registeredBrokers,
@@ -728,7 +773,7 @@ export function StaffDetailPage({ portal, user }) {
                   subTab === 'salary' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <CreditCard className="h-3.5 w-3.5" /> Salary &amp; Commission Ledger ({staff.payouts.length})
+                <CreditCard className="h-3.5 w-3.5" /> Salary, Commission &amp; Brokerage ({staff.payouts.length})
               </button>
               <button
                 type="button"
@@ -966,13 +1011,15 @@ export function StaffDetailPage({ portal, user }) {
                                     <Badge tone={bd.status === 'Approved' || bd.status === 'Paid' ? 'green' : bd.status === 'Blocked' ? 'red' : 'amber'}>
                                       {bd.status}
                                     </Badge>
-                                    <button
-                                      type="button"
-                                      onClick={() => navigate(isOwnerPortal ? `/owner/sales/${bd.saleId}` : `/office/sales/${bd.saleId}`)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
-                                    >
-                                      Open File <ArrowUpRight className="h-3 w-3" />
-                                    </button>
+                                    {!bd.isExpenseOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={() => navigate(isOwnerPortal ? `/owner/sales/${bd.saleId}` : `/office/sales/${bd.saleId}`)}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                                      >
+                                        Open File <ArrowUpRight className="h-3 w-3" />
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
                               ))}
@@ -993,7 +1040,7 @@ export function StaffDetailPage({ portal, user }) {
               </div>
             )}
 
-            {/* TAB 3: SALARY & COMMISSION LEDGER */}
+            {/* TAB 3: SALARY, COMMISSION & BROKERAGE LEDGER */}
             {subTab === 'salary' && (
               <div className="space-y-4">
                 <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
@@ -1001,6 +1048,7 @@ export function StaffDetailPage({ portal, user }) {
                     <span>Base Salary: <strong className="text-slate-900">{formatINR(staff.baseSalary)}</strong></span>
                     <span>Salary Paid: <strong className="text-emerald-700">{formatINR(staff.salaryPaid)}</strong></span>
                     <span>Commission/Bonus Paid: <strong className="text-amber-800">{formatINR(staff.commissionPayouts)}</strong></span>
+                    <span>Brokerage Paid: <strong className="text-violet-800">{formatINR(staff.brokeragePaid || 0)}</strong></span>
                     {staff.commissionRateNote && (
                       <span className="inline-flex items-center gap-1 text-slate-600">
                         <Award className="h-3.5 w-3.5 text-amber-600" /> {staff.commissionRateNote}
@@ -1012,7 +1060,7 @@ export function StaffDetailPage({ portal, user }) {
                     onClick={() => openPayoutModal('Salary')}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Add Salary / Commission Payout
+                    <Plus className="h-3.5 w-3.5" /> Add Salary / Commission / Brokerage
                   </button>
                 </Card>
 
@@ -1020,18 +1068,19 @@ export function StaffDetailPage({ portal, user }) {
                   <div className="divide-y divide-slate-100 tabular-nums">
                     {payoutsPage.paginatedItems.length === 0 ? (
                       <div className="py-10 text-center text-xs text-slate-500">
-                        Abhi koi salary/commission payout record nahi hai.
+                        Abhi koi salary, commission ya brokerage payout record nahi hai.
                       </div>
                     ) : (
                       payoutsPage.paginatedItems.map((p) => (
                         <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs">
                           <div>
-                            <div className="flex items-center gap-2">
-                              <Badge tone={p.type === 'Salary' ? 'green' : p.type === 'Commission' ? 'amber' : p.type === 'Advance' ? 'red' : 'blue'}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge tone={p.type === 'Salary' ? 'green' : p.type === 'Commission' ? 'amber' : p.type === 'Brokerage' ? 'violet' : p.type === 'Advance' ? 'red' : 'blue'}>
                                 {p.type}
                               </Badge>
                               <span className="font-mono font-bold text-slate-800">{p.date}</span>
                               <span className="text-slate-500">· {p.mode}</span>
+                              {p.expenseId && <Badge tone="blue">From Accountant Expense ({p.expenseId})</Badge>}
                               {p.recordedBy && <span className="text-slate-400">· by {p.recordedBy}</span>}
                             </div>
                             {p.note && <div className="mt-1 text-slate-600">{p.note}</div>}
@@ -1157,6 +1206,7 @@ export function StaffDetailPage({ portal, user }) {
             <select value={payoutForm.type} onChange={(e) => setPayoutForm({ ...payoutForm, type: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">
               <option value="Salary">Salary</option>
               <option value="Commission">Commission</option>
+              <option value="Brokerage">Brokerage</option>
               <option value="Bonus">Bonus / Incentive</option>
               <option value="Advance">Advance</option>
             </select>

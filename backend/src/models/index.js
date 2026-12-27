@@ -323,7 +323,18 @@ const expenseSchema = new mongoose.Schema(
     category: String,
     amount: Number,
     requestedBy: String,
-    mode: String,
+    mode: { type: String, default: 'Cash' },
+    staffId: { type: String, default: '' },
+    staffName: { type: String, default: '' },
+    staffRole: { type: String, default: '' },
+    staffEmail: { type: String, default: '' },
+    staffPhone: { type: String, default: '' },
+    salaryMonth: { type: String, default: '' },
+    brokerId: { type: String, default: '' },
+    brokerName: { type: String, default: '' },
+    brokerPhone: { type: String, default: '' },
+    brokerPlace: { type: String, default: '' },
+    saleId: { type: String, default: '' },
     hasPhoto: Boolean,
     photoHash: String,
     status: { type: String, default: 'Pending' },
@@ -547,10 +558,16 @@ const dismissedAlertSchema = new mongoose.Schema(
 const staffPayoutSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
+    expenseId: { type: String, default: '' },
     date: { type: String, required: true },
-    type: { type: String, enum: ['Salary', 'Commission', 'Bonus', 'Advance'], default: 'Salary' },
+    type: { type: String, enum: ['Salary', 'Commission', 'Bonus', 'Advance', 'Brokerage'], default: 'Salary' },
     amount: { type: Number, required: true },
     mode: { type: String, default: 'Bank NEFT' },
+    salaryMonth: { type: String, default: '' },
+    brokerName: { type: String, default: '' },
+    brokerPhone: { type: String, default: '' },
+    brokerPlace: { type: String, default: '' },
+    saleId: { type: String, default: '' },
     note: { type: String, default: '' },
     recordedBy: { type: String, default: '' },
   },
@@ -660,6 +677,7 @@ oldTractorPurchaseSchema.plugin(encryptFieldsPlugin, ['sellerPhone', 'buyerPhone
 inquirySchema.plugin(encryptFieldsPlugin, ['phone']);
 installmentReminderSchema.plugin(encryptFieldsPlugin, ['phone']);
 partReturnSchema.plugin(encryptFieldsPlugin, ['phone']);
+expenseSchema.plugin(encryptFieldsPlugin, ['staffPhone', 'brokerPhone']);
 
 export const User = mongoose.model('User', userSchema);
 export const Branch = mongoose.model('Branch', branchSchema);

@@ -151,6 +151,11 @@ function describeMutation(method, path, body) {
   } else if (path.startsWith('/api/expenses')) {
     title = isDelete ? 'Confirm Delete Expense' : method === 'PATCH' ? 'Confirm Edit Expense' : 'Confirm Save Expense';
     if (body?.category) lines.push(`Category: ${body.category}`);
+    if (body?.staffName) lines.push(`Staff Member: ${body.staffName}${body.staffRole ? ` (${body.staffRole})` : ''}`);
+    if (body?.salaryMonth) lines.push(`Salary Month: ${body.salaryMonth}`);
+    if (body?.brokerName) lines.push(`Broker: ${body.brokerName}${body.brokerPhone ? ` (${body.brokerPhone})` : ''}`);
+    if (body?.saleId) lines.push(`Tractor Deal: ${body.saleId}`);
+    if (body?.mode) lines.push(`Payment Mode: ${body.mode}`);
     if (body?.amount !== undefined) lines.push(`Amount: ₹${Number(body.amount).toLocaleString('en-IN')}`);
     if (body?.note) lines.push(`Note: ${body.note}`);
   } else if (path === '/api/parts/bulk/undo') {

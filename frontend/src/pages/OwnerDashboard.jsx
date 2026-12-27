@@ -562,6 +562,10 @@ export function OwnerDashboard({ user, onLogout }) {
               branchFilter={branchFilter}
               branches={data.branches}
               expenses={data.expenses}
+              staffProfiles={data.staffProfiles || []}
+              staffUsers={data.staffUsers || []}
+              sales={data.sales || []}
+              brokers={data.brokers || []}
               onAddExpense={(form) => handleAction(() => apiFetch('/api/expenses', { method: 'POST', portal: 'owner', body: form }), 'Expense submitted for Accountant approval!')}
               onEditExpense={(id, form) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'PATCH', portal: 'owner', body: form }), 'Expense updated & logged in Audit Log!')}
               onDeleteExpense={(id) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'DELETE', portal: 'owner' }), 'Expense deleted & logged in Audit Trail!')}

@@ -177,7 +177,7 @@ router.get('/bootstrap', async (req, res) => {
     const canSeeFuel = ['owner', 'accountant'].includes(user.role);
     const canSeeInquiries = ['owner', 'manager', 'accountant', 'customer_support'].includes(user.role);
     const canSeeInstallments = ['owner', 'manager', 'customer_support'].includes(user.role);
-    const canSeeStaffDetails = ['owner', 'manager'].includes(user.role);
+    const canSeeStaffDetails = ['owner', 'manager', 'accountant'].includes(user.role);
     const bQuery = branchScopeQuery(user);
 
     const [
@@ -2728,56 +2728,164 @@ router.post('/manual-bills/sync', requireRoles('owner', 'accountant', 'manager',
 });
 
 // ================= EXPENSES & CASH (Blocked for Parts Manager) =================
+const STAFF_PAYOUT_CATEGORIES = new Set(['Staff Salary', 'Sales Commission', 'Brokerage']);
+
+async function unsyncExpenseFromStaffRecords(expenseId) {
+  if (!expenseId) return;
+  await StaffProfile.updateMany(
+    { 'payouts.expenseId': expenseId },
+    { $pull: { payouts: { expenseId } } }
+  );
+}
+
+async function syncExpenseToStaffRecords(exp) {
+  if (!exp || exp.status !== 'Approved') return;
+  await unsyncExpenseFromStaffRecords(exp.id);
+  if (!STAFF_PAYOUT_CATEGORIES.has(exp.category)) return;
+
+  const staffId = String(exp.staffId || '').trim();
+  const staffName = String(exp.staffName || '').trim();
+  const staffEmail = String(exp.staffEmail || '').trim().toLowerCase();
+
+  let profile = null;
+  if (staffId) profile = await StaffProfile.findOne({ id: staffId });
+  if (!profile && staffEmail) profile = await StaffProfile.findOne({ email: staffEmail });
+  if (!profile && staffName) {
+    const cleanTarget = staffName.replace(/\([^)]*\)/g, '').trim().toLowerCase();
+    const allProfiles = await StaffProfile.find({ hidden: { $ne: true } });
+    profile = allProfiles.find(
+      (p) => String(p.name || '').replace(/\([^)]*\)/g, '').trim().toLowerCase() === cleanTarget
+    );
+  }
+
+  if (!profile && staffName) {
+    profile = await StaffProfile.create({
+      id: staffId || `STF-${Date.now().toString().slice(-6)}`,
+      name: staffName,
+      role: String(exp.staffRole || 'Staff').trim(),
+      branch: exp.branch || 'HQ',
+      phone: String(exp.staffPhone || '').trim(),
+      email: staffEmail,
+      hidden: false,
+      payouts: [],
+    });
+  }
+
+  if (profile) {
+    profile.hidden = false;
+    const payoutType =
+      exp.category === 'Staff Salary'
+        ? 'Salary'
+        : exp.category === 'Sales Commission'
+        ? 'Commission'
+        : 'Brokerage';
+    const noteParts = [
+      exp.salaryMonth ? `Month: ${exp.salaryMonth}` : '',
+      exp.brokerName
+        ? `Broker: ${exp.brokerName}${exp.brokerPhone ? ` (${exp.brokerPhone})` : ''}${exp.brokerPlace ? ` · ${exp.brokerPlace}` : ''}`
+        : '',
+      exp.saleId ? `Deal: ${exp.saleId}` : '',
+      exp.note ? exp.note : '',
+    ].filter(Boolean);
+
+    profile.payouts.unshift({
+      id: `SPAY-${exp.id}`,
+      expenseId: exp.id,
+      date: exp.date || todayISTDate(),
+      type: payoutType,
+      amount: Number(exp.amount || 0),
+      mode: exp.mode || 'Cash',
+      salaryMonth: exp.salaryMonth || '',
+      brokerName: exp.brokerName || '',
+      brokerPhone: exp.brokerPhone || '',
+      brokerPlace: exp.brokerPlace || '',
+      saleId: exp.saleId || '',
+      note: noteParts.join(' · '),
+      recordedBy: exp.approvedBy || exp.requestedBy || 'Accountant',
+    });
+    profile.markModified('payouts');
+    await profile.save();
+  }
+
+  if (exp.category === 'Brokerage' && exp.saleId) {
+    const sale = await Sale.findOne({ id: exp.saleId });
+    if (sale && sale.brokerPayoutStatus !== 'Approved') {
+      sale.brokerPayoutStatus = 'Approved';
+      await sale.save();
+    }
+  }
+}
+
 router.post('/expenses', requireRoles('owner', 'accountant', 'manager', 'storekeeper'), async (req, res) => {
   const form = req.body || {};
+  const category = String(form.category || 'Local Conveyance').trim();
+  const mode = String(form.mode || 'Cash').trim() || 'Cash';
   const existingExpenses = await Expense.find();
   const { flags } = checkExpenseFraud({
     amount: form.amount,
     hasPhoto: Boolean(form.hasPhoto),
     photoHash: form.photoHash,
     existingExpenses,
-    category: form.category,
+    category,
+    mode,
   });
 
   const count = await Expense.countDocuments();
   const id = `EXP-${506 + count}-${Date.now().toString().slice(-2)}`;
   const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
+  const isAccountantEntry = req.user.role === 'accountant';
 
-  // Every expense added by anyone stays Pending until Accountant approves it!
+  // Accountant's own entries are immediately Approved & synced; others stay Pending until Accountant approves!
   const exp = await Expense.create({
     id,
-    date: todayISTDate(),
+    date: form.date || todayISTDate(),
     branch,
-    category: form.category,
+    category,
     amount: Number(form.amount),
     requestedBy: req.user.name,
-    mode: 'Cash',
+    mode,
+    staffId: String(form.staffId || '').trim(),
+    staffName: String(form.staffName || '').trim(),
+    staffRole: String(form.staffRole || '').trim(),
+    staffEmail: String(form.staffEmail || '').trim().toLowerCase(),
+    staffPhone: String(form.staffPhone || '').trim(),
+    salaryMonth: String(form.salaryMonth || '').trim(),
+    brokerId: String(form.brokerId || '').trim(),
+    brokerName: String(form.brokerName || '').trim(),
+    brokerPhone: String(form.brokerPhone || '').trim(),
+    brokerPlace: String(form.brokerPlace || '').trim(),
+    saleId: String(form.saleId || '').trim(),
     hasPhoto: Boolean(form.hasPhoto),
     photoHash: form.photoHash || '',
-    status: 'Pending',
-    approvedBy: '',
-    approvedAt: '',
+    status: isAccountantEntry ? 'Approved' : 'Pending',
+    approvedBy: isAccountantEntry ? req.user.name : '',
+    approvedAt: isAccountantEntry ? nowTimestamp() : '',
     flags,
-    note: form.note || 'Submitted via Office Portal',
+    note: form.note || (isAccountantEntry ? 'Recorded by Accountant' : 'Submitted via Office Portal'),
   });
 
-  const aCount = await Approval.countDocuments();
-  await Approval.create({
-    id: `APR-${String(aCount + 1).padStart(2, '0')}`,
-    type: String(form.category).includes('Advance') ? 'Cash Advance' : 'Expense Approval',
-    branch,
-    requestedBy: req.user.name,
-    amount: exp.amount,
-    detail: `${form.category}: ${exp.note}`,
-    status: 'Pending',
-    refId: id,
-    date: exp.date,
-  });
+  if (isAccountantEntry) {
+    await syncExpenseToStaffRecords(exp);
+    await recalcBranchClosing(branch);
+  } else {
+    const aCount = await Approval.countDocuments();
+    await Approval.create({
+      id: `APR-${String(aCount + 1).padStart(2, '0')}`,
+      type: String(category).includes('Advance') ? 'Cash Advance' : 'Expense Approval',
+      branch,
+      requestedBy: req.user.name,
+      amount: exp.amount,
+      detail: `${category}: ${exp.staffName ? `${exp.staffName} · ` : ''}${exp.brokerName ? `Broker ${exp.brokerName} · ` : ''}${exp.note}`,
+      status: 'Pending',
+      refId: id,
+      date: exp.date,
+    });
+  }
 
   await logAudit(req.user, {
     branch,
     module: 'Expenses',
-    action: `PENDING ACCOUNTANT APPROVAL ${id} (${formatINR(exp.amount)})${flags.length ? ' — ' + flags.join(', ') : ''}`,
+    action: `${isAccountantEntry ? 'RECORDED & APPROVED' : 'PENDING ACCOUNTANT APPROVAL'} ${id} [${category}${exp.staffName ? ` · Staff: ${exp.staffName}` : ''}${exp.brokerName ? ` · Broker: ${exp.brokerName}` : ''}] (${formatINR(exp.amount)} · ${mode})${flags.length ? ' — ' + flags.join(', ') : ''}`,
     severity: flags.length > 0 ? 'critical' : 'info',
   });
 
@@ -2802,6 +2910,10 @@ router.patch('/expenses/:id', requireRoles('owner', 'accountant', 'manager', 'st
     changes.push(`Category: ${exp.category} → ${f.category}`);
     exp.category = f.category;
   }
+  if (f.mode && f.mode !== exp.mode) {
+    changes.push(`Mode: ${exp.mode || 'Cash'} → ${f.mode}`);
+    exp.mode = f.mode;
+  }
   if (f.amount !== undefined && Number(f.amount) !== Number(exp.amount)) {
     changes.push(`Amount: ${formatINR(exp.amount)} → ${formatINR(Number(f.amount))}`);
     exp.amount = Math.max(1, Number(f.amount));
@@ -2810,6 +2922,17 @@ router.patch('/expenses/:id', requireRoles('owner', 'accountant', 'manager', 'st
     changes.push(`Note: "${exp.note}" → "${f.note}"`);
     exp.note = f.note;
   }
+  if (f.staffId !== undefined) exp.staffId = String(f.staffId || '').trim();
+  if (f.staffName !== undefined) exp.staffName = String(f.staffName || '').trim();
+  if (f.staffRole !== undefined) exp.staffRole = String(f.staffRole || '').trim();
+  if (f.staffEmail !== undefined) exp.staffEmail = String(f.staffEmail || '').trim().toLowerCase();
+  if (f.staffPhone !== undefined) exp.staffPhone = String(f.staffPhone || '').trim();
+  if (f.salaryMonth !== undefined) exp.salaryMonth = String(f.salaryMonth || '').trim();
+  if (f.brokerId !== undefined) exp.brokerId = String(f.brokerId || '').trim();
+  if (f.brokerName !== undefined) exp.brokerName = String(f.brokerName || '').trim();
+  if (f.brokerPhone !== undefined) exp.brokerPhone = String(f.brokerPhone || '').trim();
+  if (f.brokerPlace !== undefined) exp.brokerPlace = String(f.brokerPlace || '').trim();
+  if (f.saleId !== undefined) exp.saleId = String(f.saleId || '').trim();
 
   const existingExpenses = await Expense.find({ id: { $ne: exp.id } });
   const { flags } = checkExpenseFraud({
@@ -2818,9 +2941,15 @@ router.patch('/expenses/:id', requireRoles('owner', 'accountant', 'manager', 'st
     photoHash: exp.photoHash,
     existingExpenses,
     category: exp.category,
+    mode: exp.mode,
   });
   exp.flags = flags;
   await exp.save();
+  if (exp.status === 'Approved') {
+    await syncExpenseToStaffRecords(exp);
+  } else {
+    await unsyncExpenseFromStaffRecords(exp.id);
+  }
   await recalcBranchClosing(exp.branch);
 
   await logAudit(req.user, {
@@ -2846,6 +2975,12 @@ router.patch('/expenses/:id/approve', requireRoles('accountant'), async (req, re
   exp.approvedAt = nowTimestamp();
   await exp.save();
 
+  if (decision === 'Approved') {
+    await syncExpenseToStaffRecords(exp);
+  } else {
+    await unsyncExpenseFromStaffRecords(exp.id);
+  }
+
   await Approval.updateMany({ refId: exp.id }, { $set: { status: decision } });
   await recalcBranchClosing(exp.branch);
 
@@ -2863,6 +2998,7 @@ router.delete('/expenses/:id', requireRoles('owner', 'accountant'), async (req, 
   const exp = await Expense.findOne({ id: req.params.id });
   if (!exp) return res.status(404).json({ error: 'Expense not found.' });
 
+  await unsyncExpenseFromStaffRecords(exp.id);
   await Expense.deleteOne({ id: exp.id });
   await Approval.deleteMany({ refId: exp.id });
   await recalcBranchClosing(exp.branch);
@@ -3765,7 +3901,7 @@ router.post('/staff-details/:id/payout', requireRoles('owner', 'manager'), async
   const payout = {
     id: `SPAY-${Date.now().toString().slice(-6)}`,
     date: f.date || todayISTDate(),
-    type: ['Salary', 'Commission', 'Bonus', 'Advance'].includes(f.type) ? f.type : 'Salary',
+    type: ['Salary', 'Commission', 'Bonus', 'Advance', 'Brokerage'].includes(f.type) ? f.type : 'Salary',
     amount,
     mode: f.mode || 'Bank NEFT',
     note: String(f.note || '').trim(),

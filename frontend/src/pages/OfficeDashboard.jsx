@@ -528,7 +528,18 @@ export function OfficeDashboard({ user, onLogout }) {
             branchFilter={branchScope}
             branches={data.branches}
             expenses={data.expenses}
-            onAddExpense={(form) => handleAction(() => apiFetch('/api/expenses', { method: 'POST', portal: 'office', body: form }), 'Expense submitted for Accountant approval!')}
+            staffProfiles={data.staffProfiles || []}
+            staffUsers={data.staffUsers || []}
+            sales={data.sales || []}
+            brokers={data.brokers || []}
+            onAddExpense={(form) =>
+              handleAction(
+                () => apiFetch('/api/expenses', { method: 'POST', portal: 'office', body: form }),
+                user?.role === 'accountant'
+                  ? 'Expense recorded, approved & synced!'
+                  : 'Expense submitted for Accountant approval!'
+              )
+            }
             onEditExpense={(id, form) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'PATCH', portal: 'office', body: form }), 'Expense updated & logged in Audit Log!')}
             onApproveExpense={(id, decision) => handleAction(() => apiFetch(`/api/expenses/${id}/approve`, { method: 'PATCH', portal: 'office', body: { decision } }), `Expense ${decision.toLowerCase()} by Accountant!`)}
             onDeleteExpense={(id) => handleAction(() => apiFetch(`/api/expenses/${id}`, { method: 'DELETE', portal: 'office' }), 'Expense deleted & logged in Audit Trail!')}

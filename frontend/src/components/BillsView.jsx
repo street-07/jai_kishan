@@ -267,7 +267,7 @@ export function BillsView({
     .reduce((sum, r) => sum + Number(r.cashDrawerImpact || 0), 0);
   const approvedCashExpenses =
     expenses
-      .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved')
+      .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved' && (!e.mode || e.mode === 'Cash'))
       .reduce((sum, e) => sum + Number(e.amount || 0), 0) + approvedPartCashRefunds;
   const liveClosingAmount = Math.max(0, openingAmount + cashCollectedFromBills - approvedCashExpenses);
   const savedClosingTotal = selectedBranchesList.reduce((sum, b) => sum + Number(b.closingCash || 0), 0);

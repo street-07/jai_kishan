@@ -18,7 +18,9 @@ export async function recalcBranchClosing(branchId) {
 
   const cashIn = cashBills.reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
   const cashOut =
-    approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0) +
+    approvedExps
+      .filter((e) => !e.mode || e.mode === 'Cash')
+      .reduce((s, e) => s + Number(e.amount || 0), 0) +
     approvedPartReturns.reduce((s, r) => s + Number(r.cashDrawerImpact || 0), 0);
   const closingCash = Math.max(0, Number(b.openingCash || 0) + cashIn - cashOut);
 
@@ -63,7 +65,9 @@ export async function runEveningClosingUpdate(actorName = 'System 8:00 PM Schedu
 
     const cashIn = cashBills.reduce((s, m) => s + Number(m.paidAmount ?? m.billedAmount ?? 0), 0);
     const cashOut =
-      approvedExps.reduce((s, e) => s + Number(e.amount || 0), 0) +
+      approvedExps
+        .filter((e) => !e.mode || e.mode === 'Cash')
+        .reduce((s, e) => s + Number(e.amount || 0), 0) +
       approvedPartReturns.reduce((s, r) => s + Number(r.cashDrawerImpact || 0), 0);
     const closingCash = Math.max(0, Number(b.openingCash || 0) + cashIn - cashOut);
 

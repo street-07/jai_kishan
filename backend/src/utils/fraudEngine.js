@@ -52,13 +52,17 @@ export function validateBroker(broker, allBrokers) {
   return issues;
 }
 
-export function checkExpenseFraud({ amount, hasPhoto, photoHash, existingExpenses, category }) {
+export function checkExpenseFraud({ amount, hasPhoto, photoHash, existingExpenses, category, mode }) {
   const flags = [];
   const amt = Number(amount || 0);
+  const isStaffPayoutCat = ['Staff Salary', 'Sales Commission', 'Brokerage'].includes(String(category || '').trim());
+  const isCashMode = !mode || mode === 'Cash';
 
-  if (!hasPhoto) flags.push('No Bill Photo');
-  if (amt >= 500 && amt % 500 === 0) flags.push(`Round Figure (${formatINR(amt)})`);
-  if (amt > 2000) flags.push('Over ₹2,000 Cash Limit');
+  if (!isStaffPayoutCat && !hasPhoto) flags.push('No Bill Photo');
+  if (!isStaffPayoutCat && isCashMode && amt >= 500 && amt % 500 === 0) {
+    flags.push(`Round Figure (${formatINR(amt)})`);
+  }
+  if (!isStaffPayoutCat && isCashMode && amt > 2000) flags.push('Over ₹2,000 Cash Limit');
   if (String(category || '').toLowerCase().includes('advance')) flags.push('Cash Advance to Manager (Needs OTP)');
   if (photoHash && existingExpenses.some((e) => e.photoHash && e.photoHash === photoHash)) {
     flags.push('Duplicate Receipt Photo!');
