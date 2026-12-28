@@ -1862,11 +1862,39 @@ router.delete('/transfers/:id', requireRoles('owner', 'parts_manager'), async (r
         { $set: { [`inTransit.${tr.toBranch}`]: 0 } }
       );
     }
-  } else if (Number(tr.totalTransferPrice || 0) > 0 || (Number(tr.qtyReceived || 0) > 0 && Number(tr.unitPrice || 0) > 0)) {
+  } else {
+    // Reverse verified/received stock back to sender branch and remove destination transfer balance
+    const fromBr = tr.fromBranch || 'HQ';
+    const partBulkOps = [];
+    for (const row of itemLines) {
+      const disp = Number(row.qtyDispatched || 0);
+      const rec = Number(row.qtyReceived ?? disp);
+      if (disp > 0 || rec > 0) {
+        partBulkOps.push({
+          updateOne: {
+            filter: { sku: row.sku },
+            update: {
+              $inc: {
+                [`stock.${fromBr}`]: disp,
+                [`stock.${tr.toBranch}`]: -rec,
+              },
+            },
+          },
+        });
+      }
+    }
+    if (partBulkOps.length > 0) {
+      await Part.bulkWrite(partBulkOps);
+      await Part.updateMany(
+        { sku: { $in: itemLines.map((r) => r.sku) }, [`stock.${tr.toBranch}`]: { $lt: 0 } },
+        { $set: { [`stock.${tr.toBranch}`]: 0 } }
+      );
+    }
+
     const deductVal =
       Array.isArray(tr.items) && tr.items.length > 0
         ? tr.items.reduce((s, r) => s + Number(r.totalTransferPrice || Number(r.qtyReceived || 0) * Number(r.unitPrice || 0)), 0)
-        : Number(tr.qtyReceived || 0) * Number(tr.unitPrice || 0);
+        : Number(tr.totalTransferPrice || Number(tr.qtyReceived || 0) * Number(tr.unitPrice || 0));
     if (deductVal > 0) {
       const destBranch = await Branch.findOne({ id: tr.toBranch });
       if (destBranch) {
