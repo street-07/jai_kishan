@@ -259,12 +259,21 @@ export function WorkshopView({
       .filter((x) => x.selected && x.qty > 0)
       .reduce((s, x) => s + Number(x.qty) * Number(x.unitRate || 0), 0);
 
+    const billPaid = Number(bill.paidAmount ?? bill.billedAmount ?? 0);
+    const autoRefundMode =
+      billPaid <= 0
+        ? 'Due Adjust'
+        : bill.paymentMode === 'Cash'
+        ? 'Cash'
+        : 'UPI / Bank';
+
     setRetForm((prev) => ({
       ...prev,
       branch: bill.branch,
       billId: bill.id,
       billRef: `${bill.bookId} #${bill.serialNo}`,
       customer: bill.customer || '',
+      refundMode: autoRefundMode,
       items: mapped,
       refundAmount: Math.round(autoRefund * 100) / 100,
     }));

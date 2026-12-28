@@ -14,6 +14,7 @@ import {
   Filter,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   XCircle,
@@ -238,6 +239,21 @@ export function BillsView({
   const offlineCount = manualBills.filter((b) => b.syncStatus === 'Offline Queue').length;
   const visibleBooks = billBooks.filter((bk) => activeBranch === 'ALL' || bk.branch === activeBranch);
 
+  const returnsByBillId = useMemo(() => {
+    const map = new Map();
+    const byRefMap = new Map();
+    for (const b of manualBills) {
+      byRefMap.set(`${b.branch}::${b.bookId} #${b.serialNo}`, b.id);
+    }
+    for (const r of partReturns) {
+      const targetBillId = r.billId || byRefMap.get(`${r.branch}::${r.billRef || ''}`);
+      if (!targetBillId) continue;
+      if (!map.has(targetBillId)) map.set(targetBillId, []);
+      map.get(targetBillId).push(r);
+    }
+    return map;
+  }, [manualBills, partReturns]);
+
   const branchScopedBills = manualBills.filter((b) => activeBranch === 'ALL' || b.branch === activeBranch);
   const visibleBills = branchScopedBills.filter((b) => {
     if (dateFrom && b.date < dateFrom) return false;
@@ -250,6 +266,10 @@ export function BillsView({
     const status = b.paymentStatus || (Number(b.paidAmount ?? b.billedAmount) <= 0 ? 'Unpaid' : Number(b.paidAmount ?? b.billedAmount) < b.billedAmount ? 'Half Paid' : 'Paid');
     if (payFilter === 'ALL') return true;
     if (payFilter === 'DUE') return status === 'Unpaid' || status === 'Half Paid';
+    if (payFilter === 'RETURNED') {
+      const linkedReturns = returnsByBillId.get(b.id) || [];
+      return linkedReturns.some((r) => r.approvalStatus !== 'Rejected');
+    }
     return status === payFilter;
   });
   const pendingApprovalBillsCount = branchScopedBills.filter(
@@ -264,16 +284,25 @@ export function BillsView({
   const cashCollectedFromBills = branchScopedBills
     .filter((b) => b.paymentMode === 'Cash')
     .reduce((sum, b) => sum + Number(b.paidAmount ?? b.billedAmount ?? 0), 0);
-  const digitalCollectedFromBills = branchScopedBills
-    .filter((b) => b.paymentMode !== 'Cash' && b.paymentMode !== 'Free/Goodwill')
-    .reduce((sum, b) => sum + Number(b.paidAmount ?? b.billedAmount ?? 0), 0);
   const approvedPartCashRefunds = partReturns
     .filter((r) => (activeBranch === 'ALL' || r.branch === activeBranch) && r.approvalStatus === 'Approved' && Number(r.cashDrawerImpact || 0) > 0)
     .reduce((sum, r) => sum + Number(r.cashDrawerImpact || 0), 0);
-  const approvedCashExpenses =
-    expenses
-      .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved' && (!e.mode || e.mode === 'Cash'))
-      .reduce((sum, e) => sum + Number(e.amount || 0), 0) + approvedPartCashRefunds;
+  const nonCashBillCashRefunds = partReturns
+    .filter((r) => {
+      if ((activeBranch !== 'ALL' && r.branch !== activeBranch) || r.approvalStatus !== 'Approved') return false;
+      if (!r.billId || r.refundMode !== 'Cash' || Number(r.cashDrawerImpact || 0) <= 0) return false;
+      const linked = branchScopedBills.find((b) => b.id === r.billId);
+      return linked && linked.paymentMode !== 'Cash' && linked.paymentMode !== 'Free/Goodwill';
+    })
+    .reduce((sum, r) => sum + Number(r.cashDrawerImpact || 0), 0);
+  const digitalCollectedFromBills =
+    branchScopedBills
+      .filter((b) => b.paymentMode !== 'Cash' && b.paymentMode !== 'Free/Goodwill')
+      .reduce((sum, b) => sum + Number(b.paidAmount ?? b.billedAmount ?? 0), 0) + nonCashBillCashRefunds;
+  const approvedRegularCashExpenses = expenses
+    .filter((e) => (activeBranch === 'ALL' || e.branch === activeBranch) && e.status === 'Approved' && (!e.mode || e.mode === 'Cash'))
+    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const approvedCashExpenses = approvedRegularCashExpenses + approvedPartCashRefunds;
   const liveClosingAmount = Math.max(0, openingAmount + cashCollectedFromBills - approvedCashExpenses);
   const savedClosingTotal = selectedBranchesList.reduce((sum, b) => sum + Number(b.closingCash || 0), 0);
   const closingAmount = liveClosingAmount || savedClosingTotal;
@@ -545,6 +574,7 @@ export function BillsView({
               { id: 'Unpaid', label: 'Unpaid' },
               { id: 'Half Paid', label: 'Half Paid' },
               { id: 'Paid', label: 'Paid' },
+              { id: 'RETURNED', label: 'Returned / Exchanged' },
             ].map((f) => (
               <button
                 key={f.id}
@@ -555,6 +585,8 @@ export function BillsView({
                       ? 'bg-rose-600 text-white'
                       : f.id === 'Half Paid'
                       ? 'bg-amber-500 text-white'
+                      : f.id === 'RETURNED'
+                      ? 'bg-violet-700 text-white'
                       : 'bg-emerald-700 text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
@@ -626,8 +658,13 @@ export function BillsView({
             <div className="text-[10px] text-emerald-700 dark:text-emerald-300">UPI/Bank: {formatINR(digitalCollectedFromBills)}</div>
           </Card>
           <Card className="p-3.5 border-amber-200 bg-amber-50/40 dark:bg-amber-950/30">
-            <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">− Approved Cash Expenses</div>
+            <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">− Cash Expenses &amp; Refunds</div>
             <div className="mt-1 text-lg font-extrabold text-amber-900 dark:text-amber-200">{formatINR(approvedCashExpenses)}</div>
+            {approvedPartCashRefunds > 0 && (
+              <div className="text-[10px] text-amber-800 dark:text-amber-300">
+                Exp: {formatINR(approvedRegularCashExpenses)} · Return Cash: {formatINR(approvedPartCashRefunds)}
+              </div>
+            )}
           </Card>
           <div className="rounded-2xl border border-slate-900 bg-slate-900 p-3.5 text-white shadow-sm dark:border-emerald-700/60">
             <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-300">
@@ -740,6 +777,17 @@ export function BillsView({
                   const dueAmt = Math.max(0, Number(b.billedAmount || 0) - paidAmt);
                   const pStatus = b.paymentStatus || (paidAmt <= 0 ? 'Unpaid' : paidAmt < b.billedAmount ? 'Half Paid' : 'Paid');
                   const apprStatus = b.approvalStatus || 'Pending';
+                  const linkedReturns = returnsByBillId.get(b.id) || [];
+                  const approvedReturns = linkedReturns.filter((r) => r.approvalStatus === 'Approved');
+                  const pendingReturns = linkedReturns.filter((r) => (r.approvalStatus || 'Pending') === 'Pending');
+                  const isFullReturn = approvedReturns.length > 0 && Number(b.billedAmount || 0) <= 0;
+                  const returnedCashSum = approvedReturns.reduce((s, r) => s + Number(r.cashRefunded || 0), 0);
+                  const returnedDueSum = approvedReturns.reduce((s, r) => s + Number(r.dueAdjusted || 0), 0);
+                  const returnedTotalSum = approvedReturns.reduce((s, r) => s + Number(r.refundAmount || 0), 0);
+                  const returnedQtySum = approvedReturns.reduce(
+                    (s, r) => s + Number(r.totalQty || (r.items || []).reduce((qs, it) => qs + Number(it.qty || 0), 0)),
+                    0
+                  );
                   return (
                     <tr key={b.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-mono font-bold text-slate-900">{b.bookId} #{b.serialNo}</td>
@@ -783,12 +831,43 @@ export function BillsView({
                             Paid: <span className="font-semibold text-emerald-700">{formatINR(paidAmt)}</span>
                             {dueAmt > 0 && <span className="text-rose-600"> (Due {formatINR(dueAmt)})</span>}
                           </div>
+                          {approvedReturns.length > 0 && (
+                            <div className="mt-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                              Returned: −{formatINR(returnedCashSum + returnedDueSum || returnedTotalSum)}
+                              {returnedCashSum > 0 && ` (Refund: ${formatINR(returnedCashSum)})`}
+                              {returnedDueSum > 0 && ` (Due Adj: ${formatINR(returnedDueSum)})`}
+                            </div>
+                          )}
                         </td>
                       )}
                       <td className="px-4 py-3">
-                        <Badge tone={pStatus === 'Paid' ? 'green' : pStatus === 'Half Paid' ? 'amber' : 'red'}>
-                          {pStatus}
-                        </Badge>
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge tone={pStatus === 'Paid' ? 'green' : pStatus === 'Half Paid' ? 'amber' : 'red'}>
+                            {pStatus}
+                          </Badge>
+                          {approvedReturns.length > 0 && (
+                            <div className="space-y-0.5">
+                              <Badge tone={isFullReturn ? 'violet' : 'blue'}>
+                                <RotateCcw className="h-3 w-3" />
+                                {isFullReturn ? 'Full Returned' : 'Partial Return'}
+                              </Badge>
+                              <div className="text-[10px] leading-tight text-violet-700 dark:text-violet-300">
+                                {approvedReturns.map((r) => r.id).join(', ')} · {returnedQtySum} pcs
+                                {!isPartsManager && ` · ${approvedReturns[approvedReturns.length - 1]?.refundMode || 'Refund'}`}
+                              </div>
+                            </div>
+                          )}
+                          {pendingReturns.length > 0 && (
+                            <div className="space-y-0.5">
+                              <Badge tone="amber">
+                                <RotateCcw className="h-3 w-3" /> Return Pending
+                              </Badge>
+                              <div className="text-[10px] leading-tight text-amber-700 dark:text-amber-300">
+                                {pendingReturns.map((r) => r.id).join(', ')} · Awaiting Approval
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <Badge tone={apprStatus === 'Approved' ? 'green' : apprStatus === 'Rejected' ? 'red' : 'amber'}>
@@ -1563,6 +1642,34 @@ export function BillsView({
                 <span>Discount: <strong>−{formatINR(viewItemsBill.discountAmount || 0)}</strong></span>
                 <span>Discounted Bill: <strong className="text-emerald-800">{formatINR(viewItemsBill.billedAmount)}</strong></span>
                 <span>Paid: <strong className="text-sky-800">{formatINR(viewItemsBill.paidAmount ?? viewItemsBill.billedAmount)}</strong></span>
+              </div>
+            )}
+            {(returnsByBillId.get(viewItemsBill.id) || []).length > 0 && (
+              <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/70 p-3 text-xs">
+                <div className="flex items-center gap-1.5 font-bold text-violet-900">
+                  <RotateCcw className="h-3.5 w-3.5" /> Return / Exchange History
+                </div>
+                {(returnsByBillId.get(viewItemsBill.id) || []).map((ret) => (
+                  <div key={ret.id} className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-[11px] text-slate-700">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-slate-900">{ret.id} · {ret.date}</span>
+                      <Badge tone={ret.approvalStatus === 'Approved' ? 'green' : ret.approvalStatus === 'Rejected' ? 'red' : 'amber'}>
+                        {ret.approvalStatus || 'Pending'}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 text-slate-600">
+                      {(ret.items || []).map((it) => `${it.sku} (${it.qty} pcs · ${it.condition || 'Good'})`).join(', ')}
+                    </div>
+                    {!isPartsManager && (
+                      <div className="mt-1 font-semibold text-violet-800">
+                        Refund: {formatINR(ret.refundAmount)} · Mode: {ret.refundMode}
+                        {Number(ret.cashRefunded || 0) > 0 && ` · Refunded: ${formatINR(ret.cashRefunded)}`}
+                        {Number(ret.dueAdjusted || 0) > 0 && ` · Due Adjusted: ${formatINR(ret.dueAdjusted)}`}
+                      </div>
+                    )}
+                    {ret.reason && <div className="mt-0.5 text-slate-500">Reason: {ret.reason}</div>}
+                  </div>
+                ))}
               </div>
             )}
           </div>
