@@ -2348,6 +2348,9 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
         existingBills,
       });
 
+  const billDate = /^\d{4}-\d{2}-\d{2}$/.test(String(form.date || '').trim())
+    ? String(form.date).trim()
+    : todayISTDate();
   const count = await ManualBill.countDocuments();
   const id = `MB-${count + 1}-${Date.now().toString().slice(-3)}`;
   const bill = await ManualBill.create({
@@ -2355,7 +2358,7 @@ router.post('/manual-bills', requireRoles('owner', 'accountant', 'manager', 'sto
     bookId: form.bookId,
     serialNo: Number(form.serialNo),
     branch,
-    date: todayISTDate(),
+    date: billDate,
     customer: form.customer,
     customerPlace: form.customerPlace || '',
     vehicleNo: String(form.vehicleNo || '').toUpperCase(),
@@ -2437,6 +2440,11 @@ router.patch('/manual-bills/:id', requireRoles('owner', 'accountant', 'manager',
   if (f.serialNo !== undefined && Number(f.serialNo) !== Number(bill.serialNo)) {
     changes.push(`Serial: #${bill.serialNo} → #${Number(f.serialNo)}`);
     bill.serialNo = Number(f.serialNo);
+  }
+  if (f.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(f.date).trim()) && String(f.date).trim() !== bill.date) {
+    const d = String(f.date).trim();
+    changes.push(`Date: ${bill.date} → ${d}`);
+    bill.date = d;
   }
 
   const oldPaid = Number(bill.paidAmount ?? bill.billedAmount ?? 0);
@@ -2863,10 +2871,14 @@ router.post('/expenses', requireRoles('owner', 'accountant', 'manager', 'storeke
   const branch = hasAllBranchAccess(req.user) ? form.branch || 'HQ' : req.user.branch;
   const isAccountantEntry = req.user.role === 'accountant';
 
+  const expDate = /^\d{4}-\d{2}-\d{2}$/.test(String(form.date || '').trim())
+    ? String(form.date).trim()
+    : todayISTDate();
+
   // Accountant's own entries are immediately Approved & synced; others stay Pending until Accountant approves!
   const exp = await Expense.create({
     id,
-    date: form.date || todayISTDate(),
+    date: expDate,
     branch,
     category,
     amount: Number(form.amount),
@@ -2941,6 +2953,11 @@ router.patch('/expenses/:id', requireRoles('owner', 'accountant', 'manager', 'st
   if (f.mode && f.mode !== exp.mode) {
     changes.push(`Mode: ${exp.mode || 'Cash'} → ${f.mode}`);
     exp.mode = f.mode;
+  }
+  if (f.date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(f.date).trim()) && String(f.date).trim() !== exp.date) {
+    const d = String(f.date).trim();
+    changes.push(`Date: ${exp.date} → ${d}`);
+    exp.date = d;
   }
   if (f.amount !== undefined && Number(f.amount) !== Number(exp.amount)) {
     changes.push(`Amount: ${formatINR(exp.amount)} → ${formatINR(Number(f.amount))}`);

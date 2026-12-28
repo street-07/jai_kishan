@@ -23,6 +23,10 @@ import { Modal } from './Modal';
 import { PaginationBar, usePagination } from './Pagination';
 import { computeFileHash, formatINR } from '../utils/fraudEngine';
 
+function getTodayISTDate() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
 export function BillsView({
   t,
   role,
@@ -79,6 +83,7 @@ export function BillsView({
   const [form, setForm] = useState({
     bookId: 'HQ-BK01',
     serialNo: 1006,
+    date: getTodayISTDate(),
     customer: '',
     customerPlace: '',
     vehicleNo: '',
@@ -287,6 +292,7 @@ export function BillsView({
     setEditTarget(b);
     setEditForm({
       serialNo: b.serialNo,
+      date: b.date || getTodayISTDate(),
       customer: b.customer || '',
       customerPlace: b.customerPlace || '',
       vehicleNo: b.vehicleNo || '',
@@ -323,6 +329,7 @@ export function BillsView({
         ...prev,
         bookId: defaultBook.id,
         serialNo: nextSerial,
+        date: getTodayISTDate(),
         sku: firstWithStock?.sku || '',
         totalAmount: 0,
         discountAmount: 0,
@@ -385,6 +392,7 @@ export function BillsView({
       const ok = await onAddManualBill({
         bookId: form.bookId,
         serialNo: Number(form.serialNo),
+        date: form.date || getTodayISTDate(),
         branch: formBranch,
         customer: form.customer,
         customerPlace: form.customerPlace,
@@ -1017,7 +1025,7 @@ export function BillsView({
         subtitle="Ek customer ke ek bill me 50+ spare parts add karein. Discounted Amount aur Amount Paid compare karke Full Paid / Half Paid decide hoga."
       >
         <form onSubmit={handleOpenBillConfirm} className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <label className="text-xs font-medium text-slate-700">
               Office Bill Book
               <select
@@ -1041,6 +1049,10 @@ export function BillsView({
             <label className="text-xs font-medium text-slate-700">
               Printed Serial No. *
               <input type="number" required value={form.serialNo} onChange={(e) => setForm({ ...form, serialNo: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs font-bold" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Bill Date *
+              <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold" />
             </label>
             <label className="text-xs font-medium text-slate-700">
               Customer Name *
@@ -1414,8 +1426,8 @@ export function BillsView({
               <div className="font-extrabold text-slate-900">{form.customer}{form.customerPlace ? ` · ${form.customerPlace}` : ''}</div>
             </div>
             <div>
-              <div className="text-[11px] font-semibold text-slate-500">Branch &amp; Book</div>
-              <div className="font-bold text-slate-900">{formBranch} · {form.bookId} #{form.serialNo}</div>
+              <div className="text-[11px] font-semibold text-slate-500">Branch, Book &amp; Date</div>
+              <div className="font-bold text-slate-900">{formBranch} · {form.bookId} #{form.serialNo} · {form.date}</div>
             </div>
             <div>
               <div className="text-[11px] font-semibold text-slate-500">Items &amp; Quantity</div>
@@ -1573,6 +1585,10 @@ export function BillsView({
             <label className="text-xs font-medium text-slate-700">
               Printed Serial No. *
               <input type="number" required value={editForm.serialNo} onChange={(e) => setEditForm({ ...editForm, serialNo: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Bill Date *
+              <input type="date" required value={editForm.date || ''} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold" />
             </label>
             <label className="text-xs font-medium text-slate-700">
               Customer Place / Village

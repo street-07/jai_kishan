@@ -140,6 +140,7 @@ function describeMutation(method, path, body) {
   } else if (path.startsWith('/api/manual-bills')) {
     title = isDelete ? 'Confirm Delete Office Bill' : method === 'PATCH' ? 'Confirm Edit Office Bill' : 'Confirm Save Office Bill';
     if (body?.customer) lines.push(`Customer: ${body.customer}`);
+    if (body?.date) lines.push(`Bill Date: ${body.date}`);
     if (Array.isArray(body?.items) && body.items.length > 0) lines.push(`Items: ${body.items.length} parts`);
     if (body?.totalAmount !== undefined) lines.push(`Total Amount: ₹${Number(body.totalAmount).toLocaleString('en-IN')}`);
     if (body?.discountAmount > 0) lines.push(`Discount: -₹${Number(body.discountAmount).toLocaleString('en-IN')}`);
@@ -156,6 +157,7 @@ function describeMutation(method, path, body) {
     if (body?.brokerName) lines.push(`Broker: ${body.brokerName}${body.brokerPhone ? ` (${body.brokerPhone})` : ''}`);
     if (body?.saleId) lines.push(`Tractor Deal: ${body.saleId}`);
     if (body?.mode) lines.push(`Payment Mode: ${body.mode}`);
+    if (body?.date) lines.push(`Expense Date: ${body.date}`);
     if (body?.amount !== undefined) lines.push(`Amount: ₹${Number(body.amount).toLocaleString('en-IN')}`);
     if (body?.note) lines.push(`Note: ${body.note}`);
   } else if (path === '/api/parts/bulk/undo') {

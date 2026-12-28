@@ -29,20 +29,25 @@ const PAYOUT_CATEGORIES = ['Staff Salary', 'Sales Commission', 'Brokerage'];
 const ALL_CATEGORIES = [...GENERAL_CATEGORIES, ...PAYOUT_CATEGORIES];
 const PAYMENT_MODES = ['Cash', 'Bank NEFT', 'UPI', 'Cheque'];
 
+function getTodayISTDate() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
 function buildInitialExpenseForm(branchFilter = 'ALL') {
   const defaultBranch = branchFilter !== 'ALL' ? branchFilter : 'HQ';
+  const todayIst = getTodayISTDate();
   return {
     branch: defaultBranch,
     category: 'Local Conveyance',
     mode: 'Cash',
     amount: 500,
-    date: new Date().toISOString().slice(0, 10),
+    date: todayIst,
     staffId: '',
     staffName: '',
     staffRole: '',
     staffEmail: '',
     staffPhone: '',
-    salaryMonth: new Date().toISOString().slice(0, 7),
+    salaryMonth: todayIst.slice(0, 7),
     brokerId: '',
     brokerName: '',
     brokerPhone: '',
@@ -484,19 +489,20 @@ export function ExpensesView({
   };
 
   const openEdit = (e) => {
+    const todayIst = getTodayISTDate();
     setEditTarget(e);
     setEditForm({
       branch: e.branch || 'HQ',
       category: e.category || 'Local Conveyance',
       mode: e.mode || 'Cash',
       amount: e.amount || 0,
-      date: e.date || new Date().toISOString().slice(0, 10),
+      date: e.date || todayIst,
       staffId: e.staffId || '',
       staffName: e.staffName || '',
       staffRole: e.staffRole || '',
       staffEmail: e.staffEmail || '',
       staffPhone: e.staffPhone || '',
-      salaryMonth: e.salaryMonth || new Date().toISOString().slice(0, 7),
+      salaryMonth: e.salaryMonth || todayIst.slice(0, 7),
       brokerId: e.brokerId || '',
       brokerName: e.brokerName || '',
       brokerPhone: e.brokerPhone || '',
@@ -958,7 +964,7 @@ export function ExpensesView({
               onSelectBroker={applyBrokerSelection(setEditForm)}
             />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="block text-xs font-medium text-slate-700">
                 Amount (₹) *
                 <input type="number" min="1" required value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold" />
@@ -970,6 +976,10 @@ export function ExpensesView({
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-700">
+                Expense Date *
+                <input type="date" required value={editForm.date || ''} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold" />
               </label>
             </div>
             <label className="block text-xs font-medium text-slate-700">
