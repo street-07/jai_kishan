@@ -277,6 +277,7 @@ function describeMutation(method, path, body) {
   } else if (path.startsWith('/api/part-returns')) {
     title = isDelete ? 'Confirm Delete Customer Part Return' : 'Confirm Customer Part Return';
     if (body?.customer) lines.push(`Customer: ${body.customer}`);
+    if (body?.date) lines.push(`Return Date: ${body.date}`);
     if (body?.billRef) lines.push(`Linked Bill: ${body.billRef}`);
     if (Array.isArray(body?.items)) lines.push(`Items: ${body.items.length} part(s)`);
     if (body?.refundAmount !== undefined) lines.push(`Refund Amount: ₹${Number(body.refundAmount).toLocaleString('en-IN')} (${body?.refundMode || 'Cash'})`);

@@ -18,6 +18,10 @@ import { Modal } from './Modal';
 import { PaginationBar, usePagination } from './Pagination';
 import { formatINR } from '../utils/fraudEngine';
 
+function getTodayISTDate() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
 export function WorkshopView({
   t,
   role = 'office',
@@ -63,6 +67,7 @@ export function WorkshopView({
   const [retError, setRetError] = useState('');
   const [retForm, setRetForm] = useState({
     branch: branchFilter === 'ALL' ? 'HQ' : branchFilter,
+    date: getTodayISTDate(),
     billId: '',
     customer: '',
     phone: '',
@@ -187,6 +192,7 @@ export function WorkshopView({
     setRetPickerCond('Good');
     setRetForm({
       branch: defBranch,
+      date: getTodayISTDate(),
       billId: '',
       customer: '',
       phone: '',
@@ -319,6 +325,7 @@ export function WorkshopView({
 
     const ok = await onAddPartReturn?.({
       branch: retForm.branch,
+      date: retForm.date || getTodayISTDate(),
       billId: returnSourceMode === 'bill' ? retForm.billId : '',
       billRef: retForm.billRef,
       customer: retForm.customer,
@@ -1162,7 +1169,7 @@ export function WorkshopView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-xs font-medium text-slate-700">
               Branch *
               <select
@@ -1175,6 +1182,16 @@ export function WorkshopView({
                 <option value="B1">Branch 1 (Barkagaon)</option>
                 <option value="B2">Branch 2 (Chatra)</option>
               </select>
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Return Date *
+              <input
+                type="date"
+                required
+                value={retForm.date}
+                onChange={(e) => setRetForm((prev) => ({ ...prev, date: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+              />
             </label>
             <label className="text-xs font-medium text-slate-700">
               Customer Name *
@@ -1206,7 +1223,7 @@ export function WorkshopView({
                 <option value="Due Adjust">Adjust in Customer Due</option>
               </select>
             </label>
-            <label className="text-xs font-medium text-slate-700">
+            <label className="text-xs font-medium text-slate-700 sm:col-span-2">
               Return Reason / Note
               <input value={retForm.reason} onChange={(e) => setRetForm({ ...retForm, reason: e.target.value })} placeholder="e.g. Wrong size / unused next day" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
             </label>

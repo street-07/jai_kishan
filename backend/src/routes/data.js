@@ -3398,12 +3398,15 @@ router.post('/part-returns', requireRoles('owner', 'accountant', 'manager', 'sto
         ? Math.max(0, round2(f.refundAmount))
         : round2(computedRefund);
 
+    const retDate = /^\d{4}-\d{2}-\d{2}$/.test(String(f.date || '').trim())
+      ? String(f.date).trim()
+      : todayISTDate();
     const count = await PartReturn.countDocuments();
     const id = `RET-${String(count + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
 
     const doc = await PartReturn.create({
       id,
-      date: todayISTDate(),
+      date: retDate,
       branch: effectiveBranch,
       billId: linkedBill ? linkedBill.id : '',
       billRef: linkedBill ? `${linkedBill.bookId} #${linkedBill.serialNo}` : String(f.billRef || '').trim(),
